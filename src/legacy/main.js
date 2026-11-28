@@ -141,7 +141,7 @@ function footer(){
  return `<footer><div class="footer-inner"><div><a class="logo light" href="index.html"><span class="logo-mark">M</span><span>Makanin<small>RESTAURANT</small></span></a><p>Makanan enak yang dibuat dengan perhatian. Tempat makan yang nyaman untuk berbagai momen.</p></div>
  <div><h4>Jelajahi</h4><a href="menu.html">Menu</a><a href="index.html#explore">Restoran</a><a href="index.html#ulasan">Ulasan</a></div>
  <div><h4>Pelanggan</h4><a href="register.html">Daftar Akun</a><a href="login.html">Masuk</a><a href="orders.html">Pesanan Saya</a><a href="profile.html">Profil Saya</a></div>
- <div><h4>Kunjungi Kami</h4><p>Jl. Teuku Umar No. 18<br>Banda Aceh, Indonesia</p><p>10.00 — 22.00 setiap hari</p></div></div><div class="footer-bottom">© 2026 Makanin Restaurant · Prototype Frontend</div></footer>`
+ <div><h4>Kunjungi Kami</h4><p>Jl. Teuku Umar No. 18<br>Banda Aceh, Indonesia</p><p>10.00 — 22.00 setiap hari</p></div></div><div class="footer-bottom">© 2026 Makanin Restaurant</div></footer>`
 }
 
 function foodCard(f){
@@ -319,7 +319,6 @@ async function home(){
             <span class="eyebrow">Jelajahi</span>
             <h2>Lebih dari sekadar makanan</h2>
           </div>
-          <p>Lihat pilihan menu dan suasana Makanin yang nyaman untuk makan bersama.</p>
         </div>
 
         <div class="explore-grid">
@@ -2552,6 +2551,7 @@ const users = Array.isArray(customersResult.data)
       </div>
 
       <div id="foodModal"></div>
+      <div id="categoryModal"></div>
     `;
 
     // NAVIGASI
@@ -2641,6 +2641,68 @@ document.querySelectorAll('[data-paid-id]').forEach(btn => {
       () => openFoodModal()
     );
 
+    // EDIT KATEGORI
+    document.querySelectorAll('[data-edit-category]').forEach(btn => {
+      btn.addEventListener('click', () => {
+
+        const category = latestCategories.find(
+          c => String(c.id) === String(btn.dataset.editCategory)
+        );
+
+        if (category) {
+          openCategoryModal(category);
+        }
+
+      });
+    });
+
+    // HAPUS KATEGORI
+    document.querySelectorAll('[data-delete-category]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+
+        const id = btn.dataset.deleteCategory;
+
+        const category = latestCategories.find(
+          c => String(c.id) === String(id)
+        );
+
+        if (!category) return;
+
+        const foodCount = Number(category._count?.foods || 0);
+
+        if (foodCount > 0) {
+          alert('Kategori masih digunakan oleh makanan.');
+          return;
+        }
+
+        if (!confirm(`Hapus kategori "${category.name}"?`)) {
+          return;
+        }
+
+        btn.disabled = true;
+
+        try {
+
+          await sendApi(
+            `/api/categories/${encodeURIComponent(id)}`,
+            'DELETE'
+          );
+
+          alert('Kategori berhasil dihapus.');
+
+          await render();
+
+        } catch (error) {
+
+          alert(error.message);
+          btn.disabled = false;
+
+        }
+
+      });
+    });
+
+
     // EDIT MENU
     document.querySelectorAll('[data-edit-food]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -2686,35 +2748,180 @@ document.querySelectorAll('[data-paid-id]').forEach(btn => {
 
   };
 
-  // FORM TAMBAH DAN EDIT MENU
-  const openFoodModal = (food = null) => {
 
-    const isEdit = Boolean(food);
-    const categories = latestCategories;
+  // FORM TAMBAH DAN EDIT KATEGORI
+  const openCategoryModal = (category = null) => {
 
-    if (!categories.length) {
-      alert('Kategori belum tersedia. Tambahkan kategori terlebih dahulu.');
-      return;
-    }
+    const isEdit = Boolean(category);
 
-    const categoryOptions = categories.map(cat => `
-      <option
-        value="${safe(cat.id)}"
-        ${Number(food?.categoryId ?? food?.category?.id) === Number(cat.id) ? 'selected' : ''}
-      >
-        ${safe(cat.name)}
-      </option>
-    `).join('');
+    const modalRoot = document.querySelector('#categoryModal');
 
-    document.querySelector('#foodModal').innerHTML = `
+    if (!modalRoot) return;
+
+    modalRoot.innerHTML = `
 
       <div class="modal-backdrop">
 
         <div class="modal admin-food-modal">
 
-          <button type="button"
+          <button
+            type="button"
             class="modal-close"
-            id="closeFood">×</button>
+            id="closeCategory">
+            ×
+          </button>
+
+          <span class="eyebrow">
+            ${isEdit ? 'Edit Kategori' : 'Tambah Kategori'}
+          </span>
+
+          <h2>
+            ${isEdit ? 'Perbarui' : 'Tambah'} Kategori
+          </h2>
+
+          <form id="categoryForm">
+
+            <label>
+              Nama Kategori
+
+              <input
+                id="categoryName"
+                required
+                value="${safe(category?.name || '')}"
+              >
+            </label>
+
+            <label>
+              Deskripsi
+
+              <textarea
+                id="categoryDescription"
+                rows="3"
+              >${safe(category?.description || '')}</textarea>
+            </label>
+
+            <button
+              type="submit"
+              class="btn primary full">
+
+              ${isEdit ? 'Simpan Perubahan' : 'Tambah Kategori'}
+
+            </button>
+
+          </form>
+
+        </div>
+
+      </div>
+    `;
+
+    modalRoot.querySelector('#closeCategory').onclick = () => {
+      modalRoot.innerHTML = '';
+    };
+
+    modalRoot.querySelector('#categoryForm').onsubmit = async e => {
+
+      e.preventDefault();
+
+      const name = modalRoot
+        .querySelector('#categoryName')
+        .value.trim();
+
+      const description = modalRoot
+        .querySelector('#categoryDescription')
+        .value.trim();
+
+      if (!name) {
+        alert('Nama kategori wajib diisi.');
+        return;
+      }
+
+      const data = {
+        name,
+        description: description || null
+      };
+
+      const button = e.target.querySelector(
+        'button[type="submit"]'
+      );
+
+      button.disabled = true;
+
+      try {
+
+        await sendApi(
+          isEdit
+            ? `/api/categories/${encodeURIComponent(category.id)}`
+            : '/api/categories',
+
+          isEdit ? 'PUT' : 'POST',
+
+          data
+        );
+
+        alert(
+          isEdit
+            ? 'Kategori berhasil diperbarui.'
+            : 'Kategori berhasil ditambahkan.'
+        );
+
+        modalRoot.innerHTML = '';
+
+        await render();
+
+      } catch (error) {
+
+        alert(error.message);
+        button.disabled = false;
+
+      }
+
+    };
+
+  };
+
+  // FORM TAMBAH DAN EDIT MENU
+
+  // ==========================================
+  // FORM TAMBAH DAN EDIT MENU
+  // ==========================================
+
+  const openFoodModal = (food = null) => {
+
+    const isEdit = Boolean(food);
+    const modalRoot = document.querySelector('#foodModal');
+
+    if (!modalRoot) return;
+
+    const categories = Array.isArray(latestCategories)
+      ? latestCategories
+      : [];
+
+    const selectedCategoryId =
+      food?.categoryId ?? food?.category?.id;
+
+    const categoryOptions = categories.map(cat => `
+      <option
+        value="${safe(cat.id)}"
+        ${String(selectedCategoryId) === String(cat.id) ? 'selected' : ''}
+      >
+        ${safe(cat.name)}
+      </option>
+    `).join('');
+
+    // TAMPILAN FORM MENU
+    modalRoot.innerHTML = `
+
+      <div class="modal-backdrop">
+
+        <div class="modal admin-food-modal">
+
+          <button
+            type="button"
+            class="modal-close"
+            id="closeFood">
+            ×
+          </button>
 
           <span class="eyebrow">
             ${isEdit ? 'Edit Menu' : 'Tambah Menu'}
@@ -2735,15 +2942,71 @@ document.querySelectorAll('[data-paid-id]').forEach(btn => {
               >
             </label>
 
-            <label>
-              Kategori
-              <select id="foodCategory" required>
-                ${categoryOptions}
-              </select>
-            </label>
+            <!-- KATEGORI -->
+            <div class="food-category-field">
 
+              <label for="foodCategory">
+                Kategori
+              </label>
+
+              <div class="food-category-row">
+
+                <select id="foodCategory" required>
+                  <option value="">Pilih kategori</option>
+                  ${categoryOptions}
+                </select>
+
+                <button
+                  type="button"
+                  id="toggleQuickCategory"
+                  class="category-inline-btn">
+                  + Tambah
+                </button>
+
+              </div>
+
+              <!-- PANEL TAMBAH KATEGORI -->
+              <div
+                id="quickCategoryPanel"
+                class="quick-category-panel"
+                hidden>
+
+                <strong>Tambah Kategori Baru</strong>
+
+                <input
+                  type="text"
+                  id="quickCategoryName"
+                  placeholder="Nama kategori"
+                >
+
+                <input
+                  type="text"
+                  id="quickCategoryDescription"
+                  placeholder="Deskripsi kategori (opsional)"
+                >
+
+                <button
+                  type="button"
+                  id="saveQuickCategory">
+                  Simpan Kategori
+                </button>
+
+                <button
+                  type="button"
+                  id="closeQuickCategory">
+                  Batal
+                </button>
+
+                <p id="quickCategoryFeedback"></p>
+
+              </div>
+
+            </div>
+
+            <!-- HARGA -->
             <label>
               Harga (Rupiah)
+
               <input
                 id="foodPrice"
                 type="number"
@@ -2753,8 +3016,10 @@ document.querySelectorAll('[data-paid-id]').forEach(btn => {
               >
             </label>
 
+            <!-- STOK -->
             <label>
               Stok
+
               <input
                 id="foodStock"
                 type="number"
@@ -2764,8 +3029,10 @@ document.querySelectorAll('[data-paid-id]').forEach(btn => {
               >
             </label>
 
+            <!-- GAMBAR -->
             <label>
               URL Gambar
+
               <input
                 id="foodImg"
                 type="url"
@@ -2774,75 +3041,287 @@ document.querySelectorAll('[data-paid-id]').forEach(btn => {
               >
             </label>
 
+            <!-- DESKRIPSI -->
             <label>
               Deskripsi
-              <textarea id="foodDesc" rows="3">${safe(food?.description || '')}</textarea>
+
+              <textarea
+                id="foodDesc"
+                rows="3"
+              >${safe(food?.description || '')}</textarea>
             </label>
 
+            <!-- STATUS MENU -->
             <label>
               <input
                 id="foodAvailable"
                 type="checkbox"
-                ${food ? (food.isAvailable ? 'checked' : '') : 'checked'}
+                ${food
+                  ? (food.isAvailable ? 'checked' : '')
+                  : 'checked'}
               >
+
               Menu tersedia
             </label>
 
-            <button type="submit" class="btn primary full">
+            <button
+              type="submit"
+              class="btn primary full">
+
               ${isEdit ? 'Simpan Perubahan' : 'Tambah Menu'}
+
             </button>
 
           </form>
 
         </div>
+
       </div>
     `;
 
-    document.querySelector('#closeFood').onclick = () => {
-      document.querySelector('#foodModal').innerHTML = '';
+    // ==========================================
+    // TUTUP MODAL MENU
+    // ==========================================
+
+    modalRoot.querySelector('#closeFood').onclick = () => {
+      modalRoot.innerHTML = '';
     };
 
-    document.querySelector('#foodForm').onsubmit = async e => {
+    // ==========================================
+    // TAMBAH KATEGORI LANGSUNG DARI FORM MENU
+    // ==========================================
+
+    const quickCategoryPanel =
+      modalRoot.querySelector('#quickCategoryPanel');
+
+    const quickCategoryName =
+      modalRoot.querySelector('#quickCategoryName');
+
+    const quickCategoryDescription =
+      modalRoot.querySelector('#quickCategoryDescription');
+
+    const quickCategoryFeedback =
+      modalRoot.querySelector('#quickCategoryFeedback');
+
+    const quickCategorySave =
+      modalRoot.querySelector('#saveQuickCategory');
+
+    const foodCategorySelect =
+      modalRoot.querySelector('#foodCategory');
+
+    // BUKA PANEL TAMBAH KATEGORI
+    modalRoot.querySelector('#toggleQuickCategory').onclick = () => {
+
+      quickCategoryPanel.hidden = !quickCategoryPanel.hidden;
+
+      if (!quickCategoryPanel.hidden) {
+        quickCategoryName.focus();
+      }
+
+    };
+
+    // TUTUP PANEL
+    modalRoot.querySelector('#closeQuickCategory').onclick = () => {
+
+      quickCategoryPanel.hidden = true;
+      quickCategoryFeedback.textContent = '';
+
+    };
+
+    // SIMPAN KATEGORI BARU
+    quickCategorySave.onclick = async () => {
+
+      const name = quickCategoryName.value.trim();
+
+      const description =
+        quickCategoryDescription.value.trim();
+
+      if (!name) {
+
+        quickCategoryFeedback.textContent =
+          'Nama kategori wajib diisi.';
+
+        quickCategoryName.focus();
+        return;
+
+      }
+
+      // CEK KATEGORI DUPLIKAT
+      const existing = latestCategories.find(
+        cat =>
+          String(cat.name).trim().toLowerCase() ===
+          name.toLowerCase()
+      );
+
+      if (existing) {
+
+        foodCategorySelect.value = String(existing.id);
+
+        quickCategoryFeedback.textContent =
+          'Kategori sudah tersedia dan berhasil dipilih.';
+
+        return;
+
+      }
+
+      quickCategorySave.disabled = true;
+      quickCategorySave.textContent = 'Menyimpan...';
+
+      quickCategoryFeedback.textContent = '';
+
+      try {
+
+        // SIMPAN KE DATABASE
+        await sendApi(
+          '/api/categories',
+          'POST',
+          {
+            name,
+            description: description || null
+          }
+        );
+
+        // AMBIL ULANG DATA KATEGORI
+        const result = await sendApi(
+          '/api/categories',
+          'GET'
+        );
+
+        // MENDUKUNG BEBERAPA FORMAT RESPONS API
+        const freshCategories = [
+          result,
+          result?.data,
+          result?.categories,
+          result?.data?.categories,
+          result?.result,
+          result?.items
+        ].find(Array.isArray);
+
+        if (!freshCategories) {
+          throw new Error(
+            'Data kategori tidak ditemukan dari API.'
+          );
+        }
+
+        // PERBARUI DATA KATEGORI LOKAL
+        if (!Array.isArray(latestCategories)) {
+          throw new Error(
+            'Data kategori lokal tidak tersedia.'
+          );
+        }
+
+        latestCategories.splice(
+          0,
+          latestCategories.length,
+          ...freshCategories
+        );
+
+        // CARI KATEGORI BARU
+        const newCategory = latestCategories.find(
+          cat =>
+            String(cat.name).trim().toLowerCase() ===
+            name.toLowerCase()
+        );
+
+        if (!newCategory) {
+          throw new Error(
+            'Kategori belum ditemukan setelah disimpan.'
+          );
+        }
+
+        // PERBARUI DROPDOWN
+        foodCategorySelect.innerHTML = `
+          <option value="">Pilih kategori</option>
+
+          ${latestCategories.map(cat => `
+            <option value="${safe(cat.id)}">
+              ${safe(cat.name)}
+            </option>
+          `).join('')}
+        `;
+
+        // OTOMATIS PILIH KATEGORI BARU
+        foodCategorySelect.value = String(newCategory.id);
+
+        // KOSONGKAN INPUT
+        quickCategoryName.value = '';
+        quickCategoryDescription.value = '';
+
+        quickCategoryFeedback.textContent =
+          'Kategori berhasil ditambahkan dan dipilih!';
+
+      } catch (error) {
+
+        quickCategoryFeedback.textContent =
+          error.message || 'Gagal menambahkan kategori.';
+
+      } finally {
+
+        quickCategorySave.disabled = false;
+        quickCategorySave.textContent = 'Simpan Kategori';
+
+      }
+
+    };
+
+    // ==========================================
+    // SIMPAN TAMBAH DAN EDIT MENU
+    // ==========================================
+
+    modalRoot.querySelector('#foodForm').onsubmit = async e => {
 
       e.preventDefault();
 
-      const name = document.querySelector('#foodName').value.trim();
-      const categoryId = Number(
-        document.querySelector('#foodCategory').value
-      );
-      const price = Number(
-        document.querySelector('#foodPrice').value
-      );
-      const stock = Number(
-        document.querySelector('#foodStock').value
-      );
-      const imageUrl =
-        document.querySelector('#foodImg').value.trim();
-      const description =
-        document.querySelector('#foodDesc').value.trim();
-      const isAvailable =
-        document.querySelector('#foodAvailable').checked && stock > 0;
+      const name =
+        modalRoot.querySelector('#foodName').value.trim();
 
+      const categoryId = Number(
+        modalRoot.querySelector('#foodCategory').value
+      );
+
+      const price = Number(
+        modalRoot.querySelector('#foodPrice').value
+      );
+
+      const stock = Number(
+        modalRoot.querySelector('#foodStock').value
+      );
+
+      const imageUrl =
+        modalRoot.querySelector('#foodImg').value.trim();
+
+      const description =
+        modalRoot.querySelector('#foodDesc').value.trim();
+
+      const isAvailable =
+        modalRoot.querySelector('#foodAvailable').checked &&
+        stock > 0;
+
+      // VALIDASI NAMA
       if (!name) {
         alert('Nama menu wajib diisi.');
         return;
       }
 
+      // VALIDASI HARGA
       if (!Number.isSafeInteger(price) || price <= 0) {
         alert('Harga harus lebih dari 0.');
         return;
       }
 
+      // VALIDASI STOK
       if (!Number.isSafeInteger(stock) || stock < 0) {
         alert('Stok tidak boleh negatif.');
         return;
       }
 
+      // VALIDASI KATEGORI
       if (!Number.isInteger(categoryId) || categoryId <= 0) {
         alert('Kategori tidak valid.');
         return;
       }
 
+      // DATA MENU
       const data = {
         name,
         categoryId,
@@ -2853,8 +3332,12 @@ document.querySelectorAll('[data-paid-id]').forEach(btn => {
         isAvailable
       };
 
-      const button = e.target.querySelector('button[type="submit"]');
+      const button = e.target.querySelector(
+        'button[type="submit"]'
+      );
+
       button.disabled = true;
+      button.textContent = 'Menyimpan...';
 
       try {
 
@@ -2862,7 +3345,9 @@ document.querySelectorAll('[data-paid-id]').forEach(btn => {
           isEdit
             ? `/api/foods/${encodeURIComponent(food.id)}`
             : '/api/foods',
+
           isEdit ? 'PUT' : 'POST',
+
           data
         );
 
@@ -2872,17 +3357,24 @@ document.querySelectorAll('[data-paid-id]').forEach(btn => {
             : 'Menu berhasil ditambahkan.'
         );
 
-        document.querySelector('#foodModal').innerHTML = '';
+        modalRoot.innerHTML = '';
 
         await render();
 
       } catch (error) {
 
         alert(error.message);
+
         button.disabled = false;
 
+        button.textContent = isEdit
+          ? 'Simpan Perubahan'
+          : 'Tambah Menu';
+
       }
+
     };
+
   };
 
   await render();

@@ -198,3 +198,152 @@ footer{background:#191816;color:#fff;padding:60px 6% 20px}.footer-inner{max-widt
     height: 45px;
   }
 }
+
+
+/* =====================================
+   KATEGORI DI DALAM FORM MENU
+===================================== */
+
+.admin-food-modal .food-category-field {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+  margin-bottom: 18px;
+}
+
+.admin-food-modal .food-category-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+}
+
+.admin-food-modal .food-category-row select {
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  box-sizing: border-box;
+  border: 1px solid #e4d8cd;
+  border-radius: 7px;
+  padding: 0 14px;
+  background: #fff;
+  font-size: 14px;
+  color: #292522;
+}
+
+.admin-food-modal .category-inline-btn {
+  height: 48px;
+  padding: 0 18px;
+  border: 1px solid #b96538;
+  border-radius: 7px;
+  background: #fff7f1;
+  color: #a95730;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: 0.2s ease;
+}
+
+.admin-food-modal .category-inline-btn:hover {
+  background: #b96538;
+  color: white;
+}
+
+/* PANEL TAMBAH KATEGORI */
+
+.admin-food-modal .quick-category-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 5px;
+  padding: 18px;
+  border: 1px solid #ead9ca;
+  border-radius: 10px;
+  background: #faf6f1;
+}
+
+.admin-food-modal .quick-category-panel[hidden] {
+  display: none !important;
+}
+
+.admin-food-modal .quick-category-panel strong {
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  color: #292522;
+  margin-bottom: 2px;
+}
+
+.admin-food-modal .quick-category-panel input {
+  width: 100%;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 13px;
+  border: 1px solid #e2d6cb;
+  border-radius: 7px;
+  background: white;
+  font-size: 14px;
+}
+
+.admin-food-modal .quick-category-panel input:focus {
+  outline: none;
+  border-color: #b96538;
+  box-shadow: 0 0 0 3px rgba(185, 101, 56, 0.10);
+}
+
+/* TOMBOL PANEL */
+
+.admin-food-modal #saveQuickCategory,
+.admin-food-modal #closeQuickCategory {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-food-modal #saveQuickCategory {
+  border: 1px solid #b96538;
+  background: #b96538;
+  color: white;
+}
+
+.admin-food-modal #saveQuickCategory:hover {
+  background: #a6532c;
+}
+
+.admin-food-modal #closeQuickCategory {
+  border: 1px solid #e2d6cb;
+  background: white;
+  color: #65574e;
+  margin-left: 5px;
+}
+
+.admin-food-modal #quickCategoryFeedback {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #477653;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 480px) {
+  .admin-food-modal .food-category-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px;
+  }
+
+  .admin-food-modal .category-inline-btn {
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .admin-food-modal .quick-category-panel:not([hidden]) {
+    padding: 14px;
+  }
+}
