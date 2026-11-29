@@ -1697,8 +1697,8 @@ async function ordersPage() {
             </small>
           </div>
 
-          <span class="order-status">
-            ${statusLabels[o.status] || escapeHtml(o.status)}
+          <span class="order-status status-${String(o.status).toLowerCase()}">
+           ${statusLabels[o.status] || escapeHtml(o.status)}
           </span>
         </div>
 
@@ -1750,10 +1750,65 @@ async function ordersPage() {
             <b>Pesanan makan di tempat</b>
             <span>Meja ${escapeHtml(o.tableNumber || '-')}</span>
           </div>
-        `}
-
+          `}
+      ${o.status === 'PENDING_CONFIRMATION' ? `
+          <div class="customer-cancel-area">
+              <button
+                type="button"
+                class="customer-cancel-btn"
+                data-cancel-order="${escapeHtml(o.id)}">
+                Batalkan Pesanan
+              </button>
+            </div>
+          ` : ''}
       </article>
+
     `).join('');
+
+    // FUNGSI TOMBOL BATALKAN PESANAN CUSTOMER
+    root.querySelectorAll('[data-cancel-order]').forEach(button => {
+      button.addEventListener('click', async () => {
+        const confirmed = confirm(
+          'Apakah kamu yakin ingin membatalkan pesanan ini?'
+        );
+
+        if (!confirmed) return;
+
+        button.disabled = true;
+        button.textContent = 'Membatalkan...';
+
+        try {
+          const response = await fetch('/api/orders', {
+            method: 'PATCH',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              id: button.dataset.cancelOrder,
+              status: 'CANCELLED'
+            })
+          });
+
+          const result = await response.json();
+
+          if (!response.ok || !result.success) {
+            throw new Error(
+              result.message || 'Gagal membatalkan pesanan.'
+            );
+          }
+
+          alert('Pesanan berhasil dibatalkan.');
+
+          await ordersPage();
+
+        } catch (error) {
+          alert(error.message);
+          button.disabled = false;
+          button.textContent = 'Batalkan Pesanan';
+        }
+      });
+    });
 
   } catch (error) {
     root.innerHTML = `
@@ -1847,7 +1902,7 @@ const getData = async () => {
 
     status:
       statusLabels[o.status] || 'Pesanan sedang dibuat',
-
+    rawStatus: o.status,
     customer: {
       name: o.customerName,
       email: o.customerEmail,
@@ -1975,6 +2030,7 @@ const orders = rawOrders.map(o => ({
     : 'Dine In',
 
   status: statusLabels[o.status] || o.status,
+  rawStatus: o.status,
 
   date: new Date(o.createdAt).toLocaleString('id-ID'),
 
@@ -2105,6 +2161,30 @@ const users = Array.isArray(customersResult.data)
       const c = o.customer || {};
       const online = o.orderType === 'Online';
 
+
+const nextStatusMap = {
+  PENDING_CONFIRMATION: 'PROCESSING',
+  PROCESSING: 'PREPARING',
+  PREPARING: online ? 'OUT_FOR_DELIVERY' : 'COMPLETED',
+  OUT_FOR_DELIVERY: 'COMPLETED'
+};
+
+const nextStatus = nextStatusMap[o.rawStatus];
+
+const actionLabels = {
+  PROCESSING: 'Terima & Proses Pesanan',
+  PREPARING: 'Siapkan Pesanan',
+  OUT_FOR_DELIVERY: 'Antar Pesanan',
+  COMPLETED: 'Selesaikan Pesanan'
+};
+
+const canCancel = [
+  'PENDING_CONFIRMATION',
+  'PROCESSING',
+  'PREPARING'
+].includes(o.rawStatus);
+
+
       const status = statusList.includes(o.status)
         ? o.status
         : 'Pesanan sedang dibuat';
@@ -2170,32 +2250,53 @@ const users = Array.isArray(customersResult.data)
             </div>
 
           </div>
+        <div class="admin-order-actions single-status-control">
 
-          <div class="admin-order-actions single-status-control">
+            <label>Status pesanan</label>
 
-            <label>
-              Status pesanan
-              <select data-status-id="${safe(o.id)}">
-                ${statusList.map(x => `
-                  <option value="${safe(x)}"
-                    ${x === status ? 'selected' : ''}>
-                    ${safe(x)}
-                  </option>
-                `).join('')}
-              </select>
-            </label>
+            <span class="order-status status-${String(o.rawStatus).toLowerCase()}">
+              ${safe(o.status)}
+            </span>
 
-            ${
-              !o.paid || o.status === 'Pesanan sedang dibuat'
-                ? `<button type="button"
-                    class="admin-paid-btn"
-                    data-paid-id="${safe(o.id)}">
-                    ${o.paid ? 'Mulai proses pesanan' : 'Tandai sudah dibayar'}
-                  </button>`
-                : '<span class="paid-note">✓ Pembayaran terverifikasi</span>'
-            }
+            ${nextStatus ? `
+              <button
+                type="button"
+                class="admin-paid-btn"
+                data-status-id="${safe(o.id)}"
+                data-next-status="${nextStatus}">
+                ${actionLabels[nextStatus]}
+              </button>
+            ` : ''}
+
+            ${canCancel ? `
+              <div class="admin-cancel-area">
+                <button
+                  type="button"
+                  class="admin-cancel-btn"
+                  data-status-id="${safe(o.id)}"
+                  data-next-status="CANCELLED">
+                  Batalkan Pesanan
+                </button>
+              </div>
+            ` : ''}
+
+            ${!o.paid && !['CANCELLED', 'COMPLETED'].includes(o.rawStatus) ? `
+              <button
+                type="button"
+                class="admin-paid-btn"
+                data-paid-id="${safe(o.id)}">
+                Tandai sudah dibayar
+              </button>
+            ` : ''}
+
+            ${o.paid ? `
+              <span class="paid-note">
+                ✓ Pembayaran tercatat lunas
+              </span>
+            ` : ''}
 
           </div>
+
         </article>
       `;
     };
@@ -2252,7 +2353,7 @@ const users = Array.isArray(customersResult.data)
           <div>
             <h2>${title}</h2>
             <p class="admin-help">
-              Status pesanan diperbarui melalui dropdown.
+              Status pesanan diperbarui secara berurutan melalui tombol tindakan.
             </p>
           </div>
 
@@ -2577,31 +2678,24 @@ const users = Array.isArray(customersResult.data)
       }
     };
 
-
-const dbStatus = {
-  'Pesanan sedang dibuat': 'PENDING_CONFIRMATION',
-  'Sedang diproses': 'PROCESSING',
-  'Sedang disiapkan': 'PREPARING',
-  'Sedang diantar': 'OUT_FOR_DELIVERY',
-  'Pesanan selesai': 'COMPLETED',
-  'Dibatalkan': 'CANCELLED'
-};
-
 // UPDATE STATUS PESANAN
-document.querySelectorAll('[data-status-id]').forEach(sel => {
-  sel.addEventListener('change', async () => {
-    const status = dbStatus[sel.value];
+document.querySelectorAll('[data-status-id]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const status = btn.dataset.nextStatus;
 
-    if (!status) {
-      alert('Status tidak valid.');
-      return;
+    if (status === 'CANCELLED') {
+      const confirmed = confirm(
+        'Apakah kamu yakin ingin membatalkan pesanan ini?'
+      );
+
+      if (!confirmed) return;
     }
 
-    sel.disabled = true;
+    btn.disabled = true;
 
     try {
       await sendApi('/api/orders', 'PATCH', {
-        id: sel.dataset.statusId,
+        id: btn.dataset.statusId,
         status
       });
 
@@ -2622,8 +2716,7 @@ document.querySelectorAll('[data-paid-id]').forEach(btn => {
     try {
       await sendApi('/api/orders', 'PATCH', {
         id: btn.dataset.paidId,
-        paymentStatus: 'PAID',
-        status: 'PROCESSING'
+        paymentStatus: 'PAID'
       });
 
       await render();

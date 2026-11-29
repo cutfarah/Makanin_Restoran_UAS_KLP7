@@ -303,7 +303,7 @@ export async function PATCH(request) {
       );
     }
 
-    if (user.role !== "ADMIN") {
+        if (!["ADMIN", "CUSTOMER"].includes(user.role)) {
       return NextResponse.json(
         { success: false, message: "Akses ditolak." },
         { status: 403 }
@@ -365,6 +365,39 @@ export async function PATCH(request) {
       );
     }
 
+    // CUSTOMER hanya boleh membatalkan pesanan miliknya sendiri
+if (user.role === "CUSTOMER") {
+  if (existing.customerId !== user.id) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Kamu tidak memiliki akses ke pesanan ini."
+      },
+      { status: 403 }
+    );
+  }
+
+  if (status !== "CANCELLED" || paymentStatus) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Customer hanya diizinkan membatalkan pesanan."
+      },
+      { status: 403 }
+    );
+  }
+
+    if (existing.status !== "PENDING_CONFIRMATION") {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Pesanan hanya bisa dibatalkan sebelum diproses admin."
+        },
+        { status: 400 }
+      );
+    }
+  }
+
     if (paymentStatus && !existing.payment) {
       return NextResponse.json(
         { success: false, message: "Pembayaran tidak ditemukan." },
@@ -372,35 +405,92 @@ export async function PATCH(request) {
       );
     }
 
-    const updated = await prisma.$transaction(async tx => {
+const allowedNextStatus = {
+  PENDING_CONFIRMATION: ["PROCESSING", "CANCELLED"],
+  PROCESSING: ["PREPARING", "CANCELLED"],
+  PREPARING: existing.orderType === "DELIVERY"
+  ? ["OUT_FOR_DELIVERY", "CANCELLED"]
+  : ["COMPLETED", "CANCELLED"],
+  OUT_FOR_DELIVERY: ["COMPLETED"],
+  COMPLETED: [],
+  CANCELLED: []
+};
 
-      if (status) {
-        await tx.order.update({
-          where: { id },
-          data: { status }
-        });
-      }
+if (
+  status &&
+  status !== existing.status &&
+  !allowedNextStatus[existing.status]?.includes(status)
+) {
+  return NextResponse.json(
+    {
+      success: false,
+      message: "Perubahan status tidak sesuai urutan proses pesanan."
+    },
+    { status: 400 }
+  );
+}
 
-      if (paymentStatus) {
-        await tx.payment.update({
-          where: { orderId: id },
+
+const updated = await prisma.$transaction(async tx => {
+  // Update status hanya jika benar-benar berubah
+  if (status && status !== existing.status) {
+    const changed = await tx.order.updateMany({
+      where: {
+        id,
+        status: existing.status
+      },
+      data: { status }
+    });
+
+    if (changed.count !== 1) {
+      throw new Error("STATUS_CONFLICT");
+    }
+
+    // Kembalikan stok jika pesanan dibatalkan
+    if (status === "CANCELLED") {
+      const items = await tx.orderItem.findMany({
+        where: { orderId: id },
+        select: {
+          foodId: true,
+          quantity: true
+        }
+      });
+
+      for (const item of items) {
+        if (item.foodId === null) continue;
+
+        await tx.food.update({
+          where: { id: item.foodId },
           data: {
-            status: paymentStatus,
-            paidAt: paymentStatus === "PAID"
-              ? new Date()
-              : null
+            stock: { increment: item.quantity }
           }
         });
       }
+    }
+  }
 
-      return tx.order.findUnique({
-        where: { id },
-        include: {
-          items: true,
-          payment: true
-        }
-      });
+  // Update pembayaran jika diminta
+  if (paymentStatus) {
+    await tx.payment.update({
+      where: { orderId: id },
+      data: {
+        status: paymentStatus,
+        paidAt: paymentStatus === "PAID"
+          ? new Date()
+          : null
+      }
     });
+  }
+
+  return tx.order.findUnique({
+    where: { id },
+    include: {
+      items: true,
+      payment: true
+    }
+  });
+});
+
 
     return NextResponse.json({
       success: true,
@@ -408,15 +498,25 @@ export async function PATCH(request) {
       data: updated
     });
 
-  } catch (error) {
-    console.error("PATCH orders:", error);
+} catch (error) {
+  console.error("PATCH orders:", error);
 
+  if (error.message === "STATUS_CONFLICT") {
     return NextResponse.json(
       {
         success: false,
-        message: error.message || "Gagal memperbarui pesanan."
+        message: "Status pesanan sudah berubah. Silakan muat ulang data."
       },
-      { status: 500 }
+      { status: 409 }
     );
   }
+
+  return NextResponse.json(
+    {
+      success: false,
+      message: error.message || "Gagal memperbarui pesanan."
+    },
+    { status: 500 }
+  );
+}
 }
