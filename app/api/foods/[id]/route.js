@@ -169,9 +169,11 @@ async function updateFood(request, context) {
       );
     }
 
-    if (data.stock === 0 && data.isAvailable === undefined) {
-      data.isAvailable = false;
-    }
+    const resultingStock = data.stock ?? current.stock;
+
+      if (resultingStock === 0) {
+        data.isAvailable = false;
+      }
 
     const updated = await prisma.food.update({
       where: { id },
