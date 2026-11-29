@@ -1864,6 +1864,15 @@ async function adminPage() {
   let latestCategories = [];
   let latestFoods = [];
 
+ let latestReport = null;
+
+  let reportDetailOrderType = 'ALL';
+
+  reportFilters = {
+    startDate: '',
+    endDate: ''
+  };
+
   // AMBIL DATA PESANAN DAN PELANGGAN DARI PRISMA
 const getData = async () => {
 
@@ -1986,6 +1995,42 @@ const getData = async () => {
 
 
 const tab = getTab();
+
+// AMBIL LAPORAN PENJUALAN DARI DATABASE
+let reportData = null;
+let reportError = '';
+
+if (tab === 'reports') {
+  const params = new URLSearchParams();
+
+  if (reportFilters.startDate) {
+    params.set('startDate', reportFilters.startDate);
+  }
+
+  if (reportFilters.endDate) {
+    params.set('endDate', reportFilters.endDate);
+  }
+  const selectedOrderType = reportFilters.orderType || 'ALL';
+
+  if (selectedOrderType !== 'ALL') {
+    params.set('orderType', selectedOrderType);
+  }
+  try {
+    const query = params.toString();
+
+    const result = await sendApi(
+      `/api/admin/reports${query ? `?${query}` : ''}`,
+      'GET'
+    );
+
+    reportData = result.data;
+    latestReport = result.data;
+
+  } catch (error) {
+    reportError = error.message;
+    latestReport = null;
+  }
+}
 
 const [ordersResult, customersResult] = await Promise.all([
   sendApi('/api/orders', 'GET'),
@@ -2406,6 +2451,80 @@ const canCancel = [
 
     }).join('');
 
+
+    // DATA UNTUK GRAFIK DAN LAPORAN
+    const reportDailySales = Array.isArray(reportData?.salesByDate)
+      ? reportData.salesByDate
+      : [];
+
+    const reportPaymentMethods = Array.isArray(reportData?.paymentMethods)
+      ? reportData.paymentMethods
+      : [];
+
+    const reportOrders = Array.isArray(reportData?.orders)
+      ? reportData.orders
+      : [];
+
+      // FILTER KHUSUS DETAIL TRANSAKSI
+    const reportFilteredOrders = reportOrders.filter(order =>
+      reportDetailOrderType === 'ALL' ||
+      order.orderType === reportDetailOrderType
+    );
+    const reportSummary = reportData?.summary || {};
+
+    // MENGELOMPOKKAN PENJUALAN BERDASARKAN BULAN
+const monthlySalesMap = new Map();
+
+for (const day of reportDailySales) {
+
+  const monthKey = String(day.date || '').slice(0, 7);
+
+  if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+    continue;
+  }
+
+  if (!monthlySalesMap.has(monthKey)) {
+    monthlySalesMap.set(monthKey, {
+      month: monthKey,
+      revenue: 0,
+      paidOrders: 0
+    });
+  }
+
+  const monthly = monthlySalesMap.get(monthKey);
+
+  monthly.revenue += Number(day.revenue) || 0;
+  monthly.paidOrders += Number(day.paidOrders) || 0;
+}
+
+// DATA GRAFIK BULANAN
+const reportMonthlySales = Array.from(
+  monthlySalesMap.values()
+)
+  .sort((a, b) => a.month.localeCompare(b.month))
+  .map(month => ({
+    ...month,
+    label: new Date(
+      `${month.month}-01T12:00:00+07:00`
+    ).toLocaleDateString('id-ID', {
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Jakarta'
+    })
+  }));
+
+// OMZET BULAN TERBESAR
+const reportMaxMonthlyRevenue = reportMonthlySales.reduce(
+  (max, month) =>
+    Math.max(max, Number(month.revenue) || 0),
+  0
+);
+
+    const reportMaxPaymentRevenue = reportPaymentMethods.reduce(
+      (max, item) => Math.max(max, Number(item.revenue) || 0),
+      0
+    );
+
     // TAMPILAN DASHBOARD
     document.querySelector('#app').innerHTML = `
 
@@ -2620,36 +2739,433 @@ const canCancel = [
               `
               : ''
           }
-
           ${
             tab === 'reports'
               ? `
-                <section class="admin-panel active-panel">
+                <section class="admin-panel active-panel report-page">
 
-                  <div class="admin-stats">
-                    <div><small>Omzet dibayar</small><b>${rupiah(paidRevenue)}</b></div>
-                    <div><small>Pesanan selesai</small><b>${statusCount('Pesanan selesai')}</b></div>
-                    <div><small>Online</small><b>${onlineOrders.length}</b></div>
-                    <div><small>Dine-in</small><b>${dineinOrders.length}</b></div>
-                  </div>
+                  <!-- HEADER DAN FILTER -->
+                  <div class="report-card report-toolbar">
 
-                  <div class="admin-section">
-                    <div class="admin-section-head">
-                      <h2>Ringkasan penjualan</h2>
+                    <div class="report-toolbar-top">
+                      <div>
+                        <h2>Laporan Penjualan</h2>
+                        <p>
+                          Pantau omzet dan transaksi restoran berdasarkan periode.
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        class="btn primary"
+                        id="exportReport"
+                        ${reportData ? '' : 'disabled'}>
+                        Ekspor CSV
+                      </button>
                     </div>
 
-                    <div class="report-table">
-                      <div><span>Total transaksi</span><b>${orders.length}</b></div>
-                      <div><span>Sudah dibayar</span><b>${orders.filter(o => o.paid || o.paymentStatus === 'Sudah Dibayar').length}</b></div>
-                      <div><span>Belum dibayar</span><b>${orders.filter(o => !(o.paid || o.paymentStatus === 'Sudah Dibayar')).length}</b></div>
-                      <div><span>Nilai seluruh pesanan</span><b>${rupiah(orders.reduce((s, o) => s + Number(o.total || 0), 0))}</b></div>
-                    </div>
+                    <form id="reportFilterForm" class="report-filter">
+
+                      <label>
+                        Tanggal Awal
+                        <input
+                          type="date"
+                          id="reportStartDate"
+                          value="${safe(reportFilters.startDate)}">
+                      </label>
+
+                      <label>
+                        Tanggal Akhir
+                        <input
+                          type="date"
+                          id="reportEndDate"
+                          value="${safe(reportFilters.endDate)}">
+                      </label>
+
+                      <div class="report-filter-actions">
+
+                        <button type="submit" class="btn primary">
+                          Tampilkan
+                        </button>
+
+                        <button
+                          type="button"
+                          class="btn"
+                          id="resetReportFilter">
+                          Reset
+                        </button>
+                      </div>
+
+                    </form>
+
                   </div>
+
+                  ${
+                    reportError
+                      ? `<div class="message error">${safe(reportError)}</div>`
+                      : reportData
+                        ? `
+
+                          <!-- RINGKASAN -->
+                          <div class="report-kpi-grid">
+
+                            <article class="report-kpi-card">
+                              <span>Total Omzet</span>
+                              <strong>
+                                ${rupiah(Number(reportSummary.totalRevenue || 0))}
+                              </strong>
+                              <small>Pembayaran yang sudah lunas</small>
+                            </article>
+
+                            <article class="report-kpi-card">
+                              <span>Total Pesanan</span>
+                              <strong>${Number(reportSummary.totalOrders || 0)}</strong>
+                              <small>Seluruh transaksi</small>
+                            </article>
+
+                            <article class="report-kpi-card">
+                              <span>Sudah Dibayar</span>
+                              <strong>${Number(reportSummary.paidOrders || 0)}</strong>
+                              <small>Transaksi lunas</small>
+                            </article>
+
+                            <article class="report-kpi-card">
+                              <span>Pesanan Selesai</span>
+                              <strong>${Number(reportSummary.completedOrders || 0)}</strong>
+                              <small>Transaksi selesai</small>
+                            </article>
+
+                          </div>
+
+                          <!-- JENIS PESANAN -->
+                          <div class="report-order-mix">
+
+                            <div>
+                              <span>Pesanan Online</span>
+                              <strong>${Number(reportData.orderTypes?.DELIVERY || 0)}</strong>
+                            </div>
+
+                            <div>
+                              <span>Pesanan Dine-in</span>
+                              <strong>${Number(reportData.orderTypes?.DINE_IN || 0)}</strong>
+                            </div>
+
+                          </div>
+
+                          <!-- GRAFIK DAN PEMBAYARAN -->
+                          <div class="report-content-grid">
+                          <section class="report-card">
+
+                            <div class="report-card-heading">
+                              <div>
+                                <h3>Grafik Penjualan Bulanan</h3>
+                                <p>
+                                  Omzet berdasarkan pembayaran yang sudah lunas.
+                                </p>
+                              </div>
+
+                              <span>${reportMonthlySales.length} bulan</span>
+                            </div>
+
+                            ${
+                              reportMonthlySales.length
+                                ? `
+                                  <div class="report-chart-scroll">
+                                    <div class="report-chart">
+
+                                      ${
+                                        reportMonthlySales.map(month => {
+                                          const revenue = Math.max(
+                                            0,
+                                            Number(month.revenue) || 0
+                                          );
+
+                                          const barHeight =
+                                            reportMaxMonthlyRevenue > 0
+                                              ? Math.max(
+                                                  6,
+                                                  Math.round(
+                                                    revenue /
+                                                    reportMaxMonthlyRevenue * 100
+                                                  )
+                                                )
+                                              : 6;
+
+                                          return `
+                                            <div
+                                              class="report-chart-column"
+                                              title="${safe(month.label)}: ${rupiah(revenue)}">
+
+                                              <span class="report-chart-value">
+                                                ${rupiah(revenue)}
+                                              </span>
+
+                                              <div class="report-chart-track">
+                                                <div
+                                                  class="report-chart-bar"
+                                                  style="height:${barHeight}%">
+                                                </div>
+                                              </div>
+
+                                              <span class="report-chart-date">
+                                                ${safe(month.label)}
+                                              </span>
+
+                                              <small class="report-chart-count">
+                                                ${Number(month.paidOrders || 0)} transaksi lunas
+                                              </small>
+
+                                            </div>
+                                          `;
+                                        }).join('')
+                                      }
+
+                                    </div>
+                                  </div>
+                                `
+                                : `
+                                  <div class="report-empty">
+                                    Belum ada data penjualan bulanan.
+                                  </div>
+                                `
+                            }
+
+                          </section>
+
+                            <!-- METODE PEMBAYARAN -->
+                            <section class="report-card">
+
+                              <div class="report-card-heading">
+                                <div>
+                                  <h3>Metode Pembayaran</h3>
+                                  <p>Ringkasan pembayaran lunas.</p>
+                                </div>
+                              </div>
+
+                              ${
+                                reportPaymentMethods.length
+                                  ? `
+                                    <div class="report-payment-list">
+
+                                      ${
+                                        reportPaymentMethods.map(item => {
+
+                                          const revenue = Math.max(
+                                            0,
+                                            Number(item.revenue) || 0
+                                          );
+
+                                          const width =
+                                            reportMaxPaymentRevenue > 0
+                                              ? Math.round(
+                                                  revenue /
+                                                  reportMaxPaymentRevenue * 100
+                                                )
+                                              : 0;
+
+                                          return `
+                                            <div class="report-payment-item">
+
+                                              <div class="report-payment-head">
+                                                <span>
+                                                  ${safe(methodLabels[item.method] || item.method)}
+                                                </span>
+
+                                                <strong>
+                                                  ${rupiah(revenue)}
+                                                </strong>
+                                              </div>
+
+                                              <div class="report-payment-progress">
+                                                <span style="width:${width}%"></span>
+                                              </div>
+
+                                              <small>
+                                                ${Number(item.paidOrders || 0)}
+                                                pembayaran lunas
+                                              </small>
+
+                                            </div>
+                                          `;
+                                        }).join('')
+                                      }
+
+                                    </div>
+                                  `
+                                  : `
+                                    <div class="report-empty">
+                                      Belum ada data pembayaran.
+                                    </div>
+                                  `
+                              }
+
+                            </section>
+
+                          </div>
+
+                          <!-- DETAIL TRANSAKSI -->
+                          <section class="report-card report-transactions">
+
+                            <div class="report-table-heading">
+                              <div class="report-table-title">
+                                <h3>Detail Transaksi</h3>
+                                <p>Daftar pesanan berdasarkan periode dan jenis pesanan.</p>
+                              </div>
+
+                              <div class="report-table-tools">
+
+                                <label class="report-detail-filter">
+                                  <span>Jenis Pesanan</span>
+
+                                  <select id="reportDetailOrderType">
+
+                                    <option
+                                      value="ALL"
+                                      ${reportDetailOrderType === 'ALL' ? 'selected' : ''}>
+                                      Semua Pesanan
+                                    </option>
+
+                                    <option
+                                      value="DINE_IN"
+                                      ${reportDetailOrderType === 'DINE_IN' ? 'selected' : ''}>
+                                      Makan di Tempat
+                                    </option>
+
+                                    <option
+                                      value="DELIVERY"
+                                      ${reportDetailOrderType === 'DELIVERY' ? 'selected' : ''}>
+                                      Pesan Antar
+                                    </option>
+
+                                  </select>
+                                </label>
+
+                                <span>${reportFilteredOrders.length} transaksi</span>
+
+                              </div>
+                            </div>
+
+                            <div class="report-table-scroll">
+
+                              <table class="report-data-table">
+
+                                <thead>
+                                  <tr>
+                                    <th>Kode Pesanan</th>
+                                    <th>Tanggal</th>
+                                    <th>Pelanggan</th>
+                                    <th>Jenis</th>
+                                    <th>Status</th>
+                                    <th>Pembayaran</th>
+                                    <th>Total</th>
+                                  </tr>
+                                </thead>
+
+                                <tbody>
+
+                                  ${
+                                    reportFilteredOrders.length
+                                         ? reportFilteredOrders.map(order => {
+
+                                          const date = new Date(order.createdAt);
+
+                                          const dateText =
+                                            Number.isNaN(date.getTime())
+                                              ? '—'
+                                              : date.toLocaleString('id-ID', {
+                                                  timeZone: 'Asia/Jakarta',
+                                                  day: '2-digit',
+                                                  month: 'short',
+                                                  year: 'numeric',
+                                                  hour: '2-digit',
+                                                  minute: '2-digit'
+                                                });
+
+                                          const statusClass =
+                                            order.status === 'CANCELLED'
+                                              ? 'is-cancelled'
+                                              : order.status === 'COMPLETED'
+                                                ? 'is-completed'
+                                                : '';
+
+                                          const paymentClass =
+                                            order.paymentStatus === 'PAID'
+                                              ? 'is-paid'
+                                              : order.paymentStatus === 'REFUNDED'
+                                                ? 'is-refunded'
+                                                : 'is-unpaid';
+
+                                          return `
+                                            <tr>
+
+                                              <td>
+                                                <strong>${safe(order.orderCode)}</strong>
+                                              </td>
+
+                                              <td>${safe(dateText)}</td>
+
+                                              <td>
+                                                ${safe(order.customerName)}
+                                                <small>${safe(order.customerPhone)}</small>
+                                              </td>
+
+                                              <td>
+                                                ${order.orderType === 'DELIVERY'
+                                                  ? 'Online'
+                                                  : 'Dine-in'}
+                                              </td>
+
+                                              <td>
+                                                <span class="report-status ${statusClass}">
+                                                  ${safe(statusLabels[order.status] || order.status)}
+                                                </span>
+                                              </td>
+
+                                              <td>
+                                                ${safe(methodLabels[order.paymentMethod] || order.paymentMethod)}
+                                                <small class="report-payment-status ${paymentClass}">
+                                                  ${safe(paymentLabels[order.paymentStatus] || order.paymentStatus)}
+                                                </small>
+                                              </td>
+
+                                              <td>
+                                                <strong>
+                                                  ${rupiah(Number(order.total || 0))}
+                                                </strong>
+                                              </td>
+
+                                            </tr>
+                                          `;
+                                        }).join('')
+                                      : `
+                                        <tr>
+                                          <td colspan="7">
+                                            Belum ada transaksi pada periode ini.
+                                          </td>
+                                        </tr>
+                                      `
+                                  }
+
+                                </tbody>
+
+                              </table>
+
+                            </div>
+
+                          </section>
+
+                        `
+                        : `
+                          <div class="report-empty">
+                            Data laporan belum tersedia.
+                          </div>
+                        `
+                  }
 
                 </section>
               `
               : ''
-          }
+            }
 
         </main>
       </div>
@@ -2664,6 +3180,148 @@ const canCancel = [
         location.hash = b.dataset.tab;
       });
     });
+
+
+// FILTER LAPORAN BERDASARKAN TANGGAL
+document.querySelector('#reportFilterForm')
+  ?.addEventListener('submit', async e => {
+
+    e.preventDefault();
+
+    const startDate =
+      document.querySelector('#reportStartDate').value;
+
+    const endDate =
+      document.querySelector('#reportEndDate').value;
+
+    if (startDate && endDate && startDate > endDate) {
+      alert('Tanggal awal tidak boleh melebihi tanggal akhir.');
+      return;
+    }
+
+    reportFilters = {
+      startDate,
+      endDate
+    };
+
+    await render();
+  });
+
+// RESET FILTER LAPORAN
+document.querySelector('#resetReportFilter')
+  ?.addEventListener('click', async () => {
+
+    reportDetailOrderType = 'ALL';
+
+    reportFilters = {
+      startDate: '',
+      endDate: ''
+    };
+
+    await render();
+  });
+
+
+// FILTER DETAIL TRANSAKSI
+document.querySelector('#reportDetailOrderType')
+  ?.addEventListener('change', async e => {
+
+    reportDetailOrderType = e.target.value || 'ALL';
+
+    await render();
+  });
+
+// EKSPOR LAPORAN KE CSV
+document.querySelector('#exportReport')
+  ?.addEventListener('click', () => {
+
+    if (!latestReport) {
+      alert('Data laporan belum tersedia.');
+      return;
+    }
+
+    const headers = [
+      'Kode Pesanan',
+      'Tanggal',
+      'Nama Pelanggan',
+      'Nomor HP',
+      'Jenis Pesanan',
+      'Status Pesanan',
+      'Metode Pembayaran',
+      'Status Pembayaran',
+      'Subtotal',
+      'Ongkir',
+      'Diskon',
+      'Total'
+    ];
+
+    const csvCell = value => {
+      let text = String(value ?? '');
+
+      // Mencegah formula CSV dari data teks
+      if (/^[=+\-@]/.test(text)) {
+        text = "'" + text;
+      }
+
+      return `"${text.replace(/"/g, '""')}"`;
+    };
+
+    const exportOrders = (latestReport.orders || []).filter(order =>
+      reportDetailOrderType === 'ALL' ||
+      order.orderType === reportDetailOrderType
+    );
+
+    const rows = exportOrders.map(order => [
+      order.orderCode,
+
+      new Date(order.createdAt).toLocaleString('id-ID', {
+        timeZone: 'Asia/Jakarta'
+      }),
+
+      order.customerName,
+      order.customerPhone,
+
+      order.orderType === 'DELIVERY'
+        ? 'Online'
+        : 'Dine In',
+
+      order.status,
+      order.paymentMethod,
+      order.paymentStatus,
+
+      Number(order.subtotal || 0),
+      Number(order.deliveryFee || 0),
+      Number(order.discountAmount || 0),
+      Number(order.total || 0)
+    ]);
+
+    const csv = '\uFEFF' +
+      [headers, ...rows]
+        .map(row => row.map(csvCell).join(';'))
+        .join('\r\n');
+
+    const blob = new Blob(
+      [csv],
+      { type: 'text/csv;charset=utf-8;' }
+    );
+
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+
+    link.href = url;
+
+    link.download =
+      `laporan-penjualan-${reportFilters.startDate || 'semua'}-${reportFilters.endDate || 'semua'}.csv`;
+
+    document.body.appendChild(link);
+
+    link.click();
+
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
 
     // LOGOUT
     document.querySelector('#logout').onclick = async () => {
