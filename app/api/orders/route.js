@@ -204,7 +204,7 @@ export async function POST(request) {
         : 0;
 
     const total = subtotal + deliveryFee;
-    const isPaid = orderType === "DELIVERY";
+
 
     const order = await prisma.$transaction(async tx => {
 
@@ -256,14 +256,16 @@ export async function POST(request) {
             create: orderItems
           },
 
+
           payment: {
             create: {
               method: paymentMethod,
-              status: isPaid ? "PAID" : "PENDING",
+              status: "PENDING",
               amount: total,
-              paidAt: isPaid ? new Date() : null
+              paidAt: null
             }
           }
+
         },
         include: {
           items: true,
@@ -456,16 +458,28 @@ const updated = await prisma.$transaction(async tx => {
         }
       });
 
-      for (const item of items) {
-        if (item.foodId === null) continue;
 
-        await tx.food.update({
-          where: { id: item.foodId },
-          data: {
-            stock: { increment: item.quantity }
-          }
-        });
-      }
+        for (const item of items) {
+          if (item.foodId === null) continue;
+
+          const currentFood = await tx.food.findUnique({
+            where: { id: item.foodId },
+            select: { stock: true }
+          });
+
+          if (!currentFood) continue;
+
+          await tx.food.update({
+            where: { id: item.foodId },
+            data: {
+              stock: { increment: item.quantity },
+              ...(currentFood.stock === 0
+                ? { isAvailable: true }
+                : {})
+            }
+          });
+        }
+
     }
   }
 

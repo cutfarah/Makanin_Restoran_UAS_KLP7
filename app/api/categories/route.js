@@ -59,10 +59,47 @@ export async function POST(request) {
   if (denied) return denied;
 
   try {
-    const body = await request.json();
 
-    const name =
-      typeof body.name === "string" ? body.name.trim() : "";
+    let body;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Format permintaan tidak valid."
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Data kategori tidak valid."
+        },
+        { status: 400 }
+      );
+    }
+
+    if (
+      body.description !== undefined &&
+      body.description !== null &&
+      typeof body.description !== "string"
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Deskripsi kategori tidak valid."
+        },
+        { status: 400 }
+      );
+    }
+
+const name =
+  typeof body.name === "string" ? body.name.trim() : "";
 
     if (!name) {
       return NextResponse.json(

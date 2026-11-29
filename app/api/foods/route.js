@@ -89,7 +89,44 @@ export async function POST(request) {
   if (denied) return denied;
 
   try {
-    const body = await request.json();
+
+  let body;
+
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Format permintaan tidak valid."
+      },
+      { status: 400 }
+    );
+  }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Data makanan tidak valid."
+      },
+      { status: 400 }
+    );
+  }
+
+  if (
+    body.description !== undefined &&
+    body.description !== null &&
+    typeof body.description !== "string"
+  ) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Deskripsi makanan tidak valid."
+      },
+      { status: 400 }
+    );
+  }
 
     const name =
       typeof body.name === "string" ? body.name.trim() : "";
@@ -170,9 +207,10 @@ export async function POST(request) {
         stock,
         imageUrl: body.imageUrl?.trim() || null,
         isAvailable:
-          typeof body.isAvailable === "boolean"
-            ? body.isAvailable
-            : stock > 0,
+        stock > 0 &&
+        (typeof body.isAvailable === "boolean"
+          ? body.isAvailable
+          : true),
         categoryId,
       },
       include: {

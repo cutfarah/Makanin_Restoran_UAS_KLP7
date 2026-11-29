@@ -2136,8 +2136,11 @@ const users = Array.isArray(customersResult.data)
     const paidRevenue = orders
       .filter(
         o =>
-          o.paid === true ||
-          o.paymentStatus === 'Sudah Dibayar'
+          o.rawStatus !== 'CANCELLED' &&
+          (
+            o.paid === true ||
+            o.paymentStatus === 'Sudah Dibayar'
+          )
       )
       .reduce((s, o) => s + Number(o.total || 0), 0);
 
