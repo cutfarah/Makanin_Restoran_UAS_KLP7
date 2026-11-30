@@ -1351,9 +1351,12 @@ function cartPage(){
 
 
 function checkoutPage(){
- const u=currentUser()
+ const u = currentUser();
 
- document.querySelector('#app').innerHTML=`
+ let appliedVoucherCode = '';
+ let appliedDiscountAmount = 0;
+
+ document.querySelector('#app').innerHTML = `
  ${nav()}
  <main class="inner-page">
   <div class="page-intro compact">
@@ -1363,14 +1366,13 @@ function checkoutPage(){
   </div>
   <div id="checkoutRoot"></div>
  </main>
- ${footer()}`
+ ${footer()}`;
 
- const render=()=>{
-  const c=getCart()
-  const sub=c.reduce((s,x)=>s+x.price*x.qty,0)
-  const del=sub>=150000||!c.length?0:15000
+ const render = () => {
+  const c = getCart();
+  const sub = c.reduce((s,x) => s + x.price * x.qty, 0);
 
-  document.querySelector('#checkoutRoot').innerHTML=
+  document.querySelector('#checkoutRoot').innerHTML =
    !u
    ? `<div class="empty-state">
        <h2>Silakan masuk terlebih dahulu</h2>
@@ -1382,6 +1384,7 @@ function checkoutPage(){
        <a class="btn primary" href="menu.html">Lihat Menu</a>
       </div>`
    : `<div class="checkout-layout">
+
       <section class="checkout-card">
        <h2>Jenis pesanan</h2>
 
@@ -1407,39 +1410,119 @@ function checkoutPage(){
 
       <aside class="summary">
        <h3>Ringkasan pesanan</h3>
-       ${c.map(x=>`
+
+       ${c.map(x => `
         <div class="sum-item">
-         <span>${x.name} × ${x.qty}</span>
-         <b>${rupiah(x.price*x.qty)}</b>
+         <span>${escapeHtml(x.name)} × ${x.qty}</span>
+         <b>${rupiah(x.price * x.qty)}</b>
         </div>
        `).join('')}
+
        <hr>
+
+       <div>
+        <span>Subtotal</span>
+        <b>${rupiah(sub)}</b>
+       </div>
+
        <div>
         <span>Ongkir</span>
-        <b id="deliveryCost">${rupiah(del)}</b>
+        <b id="deliveryCost">Gratis</b>
        </div>
+
+       <div id="discountRow" class="voucher-discount-row" hidden>
+        <span>Diskon Voucher</span>
+        <b id="discountValue">-Rp0</b>
+       </div>
+      <div class="checkout-voucher">
+
+        <div class="checkout-voucher-head">
+          <div>
+            <h4>Voucher Saya</h4>
+            <p>Pilih promo untuk pesanan kamu</p>
+          </div>
+
+          <span id="voucherCount">Memuat...</span>
+        </div>
+
+        <div
+          id="voucherList"
+          class="checkout-voucher-list"
+        >
+          <div class="checkout-voucher-loading">
+            Memuat voucher...
+          </div>
+        </div>
+
+        <p
+          id="voucherMsg"
+          class="checkout-voucher-message"
+          aria-live="polite"
+        ></p>
+
+      </div>
+
+       <hr>
+
        <div class="total">
-        <span>Total</span>
-        <b id="checkoutTotal">${rupiah(sub+del)}</b>
+        <span>Total pembayaran</span>
+        <b id="checkoutTotal">${rupiah(sub)}</b>
        </div>
       </aside>
-     </div>`
 
-  const form=document.querySelector('#checkoutForm')
-  if(!form)return
+     </div>`;
 
-  const renderType=()=>{
-   const type=document.querySelector(
+  const form = document.querySelector('#checkoutForm');
+  if (!form) return;
+
+  // UPDATE RINGKASAN HARGA
+  const updateSummary = () => {
+   const currentCart = getCart();
+
+   const subtotal = currentCart.reduce(
+    (s,x) => s + x.price * x.qty, 0
+   );
+
+   const type = document.querySelector(
     'input[name="orderType"]:checked'
-   ).value
+   )?.value;
 
-   const delivery=type==='Online'
+   const delivery = type === 'Online';
 
-   const name=document.querySelector('#coNama')?.value||u.name
-   const phone=document.querySelector('#coPhone')?.value||u.phone
+   const fee = delivery && subtotal < 150000
+    ? 15000
+    : 0;
 
-   document.querySelector('#dynamicCheckout').innerHTML=`
-    <h2>${delivery?'Data pengantaran':'Data pelanggan'}</h2>
+   document.querySelector('#deliveryCost').textContent =
+    fee ? rupiah(fee) : 'Gratis';
+
+   const discountRow = document.querySelector('#discountRow');
+
+   discountRow.hidden = !appliedDiscountAmount;
+
+   document.querySelector('#discountValue').textContent =
+    '-' + rupiah(appliedDiscountAmount);
+
+   document.querySelector('#checkoutTotal').textContent =
+    rupiah(subtotal + fee - appliedDiscountAmount);
+  };
+
+  // FORM DATA PESANAN
+  const renderType = () => {
+   const type = document.querySelector(
+    'input[name="orderType"]:checked'
+   ).value;
+
+   const delivery = type === 'Online';
+
+   const name =
+    document.querySelector('#coNama')?.value || u.name || '';
+
+   const phone =
+    document.querySelector('#coPhone')?.value || u.phone || '';
+
+   document.querySelector('#dynamicCheckout').innerHTML = `
+    <h2>${delivery ? 'Data pengantaran' : 'Data pelanggan'}</h2>
 
     <label>Nama
      <input id="coNama" value="${escapeHtml(name)}" required>
@@ -1449,11 +1532,11 @@ function checkoutPage(){
      <input id="coPhone" value="${escapeHtml(phone)}" required>
     </label>
 
-    ${delivery?`
+    ${delivery ? `
      <label>Alamat pengantaran
-      <textarea id="coAddress" rows="3" required>${escapeHtml(u.address||'')}</textarea>
+      <textarea id="coAddress" rows="3" required>${escapeHtml(u.address || '')}</textarea>
      </label>
-    `:`
+    ` : `
      <label>No. meja
       <input id="tableNumber" required placeholder="Contoh: A12">
      </label>
@@ -1461,7 +1544,7 @@ function checkoutPage(){
 
     <h2>Metode pembayaran</h2>
 
-    ${delivery?`
+    ${delivery ? `
      <label class="payment">
       <input type="radio" name="pay" value="Transfer Bank" checked>
       <span><b>Transfer Bank</b>
@@ -1478,7 +1561,7 @@ function checkoutPage(){
       <input id="paidConfirm" type="checkbox" required>
       <span>Saya sudah menyelesaikan pembayaran.</span>
      </label>
-    `:`
+    ` : `
      <label class="payment">
       <input type="radio" name="pay" value="COD" checked>
       <span><b>COD / Bayar di tempat</b>
@@ -1489,123 +1572,333 @@ function checkoutPage(){
     <button class="btn primary full" type="submit">
      Konfirmasi & Buat Pesanan
     </button>
-   `
+   `;
 
-   const sub=c.reduce((s,x)=>s+x.price*x.qty,0)
-   const fee=delivery&&sub<150000?15000:0
+   updateSummary();
+  };
 
-   document.querySelector('#deliveryCost').textContent=
-    fee?rupiah(fee):'Gratis'
+  form.addEventListener('change', e => {
+   if (e.target.name === 'orderType') {
+    renderType();
+   }
+  });
 
-   document.querySelector('#checkoutTotal').textContent=
-    rupiah(sub+fee)
-  }
+  renderType();
 
-  form.addEventListener('change',e=>{
-   if(e.target.name==='orderType')renderType()
-  })
 
-  renderType()
+  // =====================================
+  // PILIH VOUCHER CUSTOMER
+  // =====================================
 
-  form.onsubmit=async e=>{
-   e.preventDefault()
+  const voucherList = document.querySelector('#voucherList');
+  const voucherCount = document.querySelector('#voucherCount');
+  const voucherMsg = document.querySelector('#voucherMsg');
 
-   const type=document.querySelector(
+  let availableVouchers = [];
+
+  // RENDER DAFTAR VOUCHER
+  const renderVoucherList = () => {
+
+    if (!availableVouchers.length) {
+      voucherList.innerHTML = `
+        <div class="checkout-voucher-empty">
+          Belum ada voucher aktif saat ini.
+        </div>
+      `;
+      return;
+    }
+
+    voucherList.innerHTML = availableVouchers.map(v => {
+
+      const selected = appliedVoucherCode === v.code;
+      const eligible = v.eligible;
+
+      const discountLabel =
+        v.discountType === 'PERCENTAGE'
+          ? `Diskon ${v.discountValue}%`
+          : `Potongan ${rupiah(v.discountValue)}`;
+
+      const minimumLabel =
+        v.minimumPurchase > 0
+          ? `Min. belanja ${rupiah(v.minimumPurchase)}`
+          : 'Tanpa minimum pembelian';
+
+      const maximumLabel =
+        v.maximumDiscount !== null
+          ? `Maks. diskon ${rupiah(v.maximumDiscount)}`
+          : '';
+
+      const expiryLabel = new Date(
+        v.expiresAt
+      ).toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric'
+      });
+
+      return `
+        <article class="
+          checkout-voucher-card
+          ${selected ? 'is-selected' : ''}
+          ${!eligible ? 'is-disabled' : ''}
+        ">
+
+          <div class="checkout-voucher-icon">
+            %
+          </div>
+
+          <div class="checkout-voucher-info">
+
+            <strong>${escapeHtml(discountLabel)}</strong>
+
+            <span>
+              ${escapeHtml(v.description || 'Promo spesial Makanin')}
+            </span>
+
+            <small>${escapeHtml(minimumLabel)}</small>
+
+            ${maximumLabel ? `
+              <small>${escapeHtml(maximumLabel)}</small>
+            ` : ''}
+
+            <small>Berlaku sampai ${expiryLabel}</small>
+
+            ${!eligible ? `
+              <small class="voucher-warning">
+                Belanja lagi ${rupiah(v.remainingPurchase)}
+                untuk menggunakan voucher.
+              </small>
+            ` : ''}
+
+            ${selected ? `
+              <small class="voucher-selected-label">
+                Voucher berhasil dipilih
+              </small>
+            ` : ''}
+
+          </div>
+
+          <button
+            type="button"
+            class="checkout-voucher-btn ${selected ? 'selected' : ''}"
+            data-voucher-code="${escapeHtml(v.code)}"
+            ${!eligible && !selected ? 'disabled' : ''}
+          >
+            ${selected
+              ? 'Batalkan'
+              : eligible
+                ? 'Pakai'
+                : 'Belum memenuhi'}
+          </button>
+
+        </article>
+      `;
+
+    }).join('');
+  };
+
+  // AMBIL VOUCHER DARI DATABASE
+  const loadVouchers = async () => {
+
+    try {
+
+      const subtotal = getCart().reduce(
+        (s, x) => s + x.price * x.qty,
+        0
+      );
+
+      const response = await fetch(
+      `/api/admin/vouchers/validate?subtotal=${encodeURIComponent(subtotal)}`,
+      {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store'
+      }
+    );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || 'Gagal mengambil voucher.'
+        );
+      }
+
+      availableVouchers = Array.isArray(result.data)
+        ? result.data
+        : [];
+
+      voucherCount.textContent =
+        `${availableVouchers.length} voucher`;
+
+      renderVoucherList();
+
+    } catch (error) {
+
+      voucherCount.textContent = '';
+
+      voucherList.innerHTML = `
+        <div class="checkout-voucher-empty">
+          ${escapeHtml(error.message)}
+        </div>
+      `;
+    }
+  };
+
+  // EVENT PILIH / BATALKAN VOUCHER
+  voucherList.addEventListener('click', event => {
+
+    const button = event.target.closest(
+      '[data-voucher-code]'
+    );
+
+    if (!button) return;
+
+    const code = button.dataset.voucherCode;
+
+    const voucher = availableVouchers.find(
+      v => v.code === code
+    );
+
+    if (!voucher) return;
+
+    if (appliedVoucherCode === code) {
+
+      appliedVoucherCode = '';
+      appliedDiscountAmount = 0;
+
+      voucherMsg.textContent =
+        'Voucher berhasil dilepas.';
+
+    } else {
+
+      if (!voucher.eligible) return;
+
+      appliedVoucherCode = voucher.code;
+      appliedDiscountAmount = Number(
+        voucher.discountAmount
+      );
+
+      voucherMsg.textContent =
+        `Voucher ${voucher.code} berhasil dipilih. Hemat ${rupiah(appliedDiscountAmount)}.`;
+    }
+
+    updateSummary();
+    renderVoucherList();
+  });
+
+  // TAMPILKAN VOUCHER SAAT CHECKOUT DIBUKA
+  loadVouchers();
+
+  // =====================================
+  // SIMPAN PESANAN
+  // =====================================
+
+  form.onsubmit = async e => {
+   e.preventDefault();
+
+   const type = document.querySelector(
     'input[name="orderType"]:checked'
-   ).value
+   ).value;
 
-   const payment=document.querySelector(
+   const payment = document.querySelector(
     'input[name="pay"]:checked'
-   ).value
+   ).value;
 
-   const name=document.querySelector('#coNama').value.trim()
-   const phone=document.querySelector('#coPhone').value.trim()
+   const name = document.querySelector('#coNama').value.trim();
+   const phone = document.querySelector('#coPhone').value.trim();
 
-   const online=type==='Online'
+   const online = type === 'Online';
 
-   const address=online
-    ?document.querySelector('#coAddress').value.trim()
-    :''
+   const address = online
+    ? document.querySelector('#coAddress').value.trim()
+    : '';
 
-   const table=online
-    ?''
-    :document.querySelector('#tableNumber').value.trim()
+   const table = online
+    ? ''
+    : document.querySelector('#tableNumber').value.trim();
 
-   const msg=document.querySelector('#checkoutMsg')
-   const button=form.querySelector('button[type="submit"]')
+   const msg = document.querySelector('#checkoutMsg');
+   const button = form.querySelector('button[type="submit"]');
 
-   if(!name||!phone||(online&&!address)||(!online&&!table)){
-    msg.innerHTML='<div class="message error">Lengkapi data pesanan terlebih dahulu.</div>'
-    return
+   if (!name || !phone || (online && !address) || (!online && !table)) {
+    msg.innerHTML =
+     '<div class="message error">Lengkapi data pesanan terlebih dahulu.</div>';
+    return;
    }
 
-   if(!/^[0-9]{10,13}$/.test(phone)){
-    msg.innerHTML='<div class="message error">Nomor HP harus 10–13 digit.</div>'
-    return
+   if (!/^[0-9]{10,13}$/.test(phone)) {
+    msg.innerHTML =
+     '<div class="message error">Nomor HP harus 10–13 digit.</div>';
+    return;
    }
 
-   if(online&&!document.querySelector('#paidConfirm')?.checked){
-    msg.innerHTML='<div class="message error">Konfirmasi pembayaran terlebih dahulu.</div>'
-    return
+   if (online && !document.querySelector('#paidConfirm')?.checked) {
+    msg.innerHTML =
+     '<div class="message error">Konfirmasi pembayaran terlebih dahulu.</div>';
+    return;
    }
 
-   button.disabled=true
-   button.textContent='Menyimpan pesanan...'
+   button.disabled = true;
+   button.textContent = 'Menyimpan pesanan...';
 
-   try{
-    const response=await fetch('/api/orders',{
-     method:'POST',
-     headers:{
-      'Content-Type':'application/json'
+   try {
+    const response = await fetch('/api/orders', {
+     method: 'POST',
+     headers: {
+      'Content-Type': 'application/json'
      },
-     credentials:'same-origin',
-     body:JSON.stringify({
-      orderType:type,
+     credentials: 'same-origin',
+     body: JSON.stringify({
+      orderType: type,
       payment,
       name,
       phone,
       address,
-      tableNumber:table,
-      items:c.map(x=>({
-       id:Number(x.id),
-       qty:Number(x.qty)
+      tableNumber: table,
+      voucherCode: appliedVoucherCode,
+      items: getCart().map(x => ({
+       id: Number(x.id),
+       qty: Number(x.qty)
       }))
      })
-    })
+    });
 
-    const result=await response.json()
+    const result = await response.json();
 
-    if(!response.ok||!result.success){
-     throw new Error(result.message||'Gagal membuat pesanan.')
+    if (!response.ok || !result.success) {
+     throw new Error(
+      result.message || 'Gagal membuat pesanan.'
+     );
     }
 
-    setCart([])
+    setCart([]);
 
-    msg.innerHTML=`
+    msg.innerHTML = `
      <div class="message success">
       Pesanan <b>${escapeHtml(result.data.orderCode)}</b>
       berhasil disimpan ke database!
      </div>
-    `
+    `;
 
-    setTimeout(()=>{
-     location.href='orders.html'
-    },1000)
+    setTimeout(() => {
+     location.href = 'orders.html';
+    }, 1000);
 
-   }catch(error){
-    msg.innerHTML=`
+   } catch (error) {
+    msg.innerHTML = `
      <div class="message error">
       ${escapeHtml(error.message)}
      </div>
-    `
-   }finally{
-    button.disabled=false
-    button.textContent='Konfirmasi & Buat Pesanan'
+    `;
+   } finally {
+    button.disabled = false;
+    button.textContent = 'Konfirmasi & Buat Pesanan';
    }
-  }
- }
+  };
+ };
 
- render()
+ render();
 }
 
 
@@ -1864,6 +2157,15 @@ async function adminPage() {
   let latestCategories = [];
   let latestFoods = [];
 
+ let latestReport = null;
+
+  let reportDetailOrderType = 'ALL';
+
+  reportFilters = {
+    startDate: '',
+    endDate: ''
+  };
+
   // AMBIL DATA PESANAN DAN PELANGGAN DARI PRISMA
 const getData = async () => {
 
@@ -1949,6 +2251,7 @@ const getData = async () => {
       'dinein',
       'customers',
       'menu',
+      'vouchers',
       'reports'
     ].includes(hash) ? hash : 'dashboard';
   };
@@ -1986,6 +2289,59 @@ const getData = async () => {
 
 
 const tab = getTab();
+
+let vouchersNow = [];
+let voucherError = '';
+
+if (tab === 'vouchers') {
+  try {
+    const result = await sendApi('/api/admin/vouchers', 'GET');
+
+    vouchersNow = Array.isArray(result.data)
+      ? result.data
+      : [];
+
+  } catch (error) {
+    voucherError = error.message;
+  }
+}
+
+
+// AMBIL LAPORAN PENJUALAN DARI DATABASE
+let reportData = null;
+let reportError = '';
+
+if (tab === 'reports') {
+  const params = new URLSearchParams();
+
+  if (reportFilters.startDate) {
+    params.set('startDate', reportFilters.startDate);
+  }
+
+  if (reportFilters.endDate) {
+    params.set('endDate', reportFilters.endDate);
+  }
+  const selectedOrderType = reportFilters.orderType || 'ALL';
+
+  if (selectedOrderType !== 'ALL') {
+    params.set('orderType', selectedOrderType);
+  }
+  try {
+    const query = params.toString();
+
+    const result = await sendApi(
+      `/api/admin/reports${query ? `?${query}` : ''}`,
+      'GET'
+    );
+
+    reportData = result.data;
+    latestReport = result.data;
+
+  } catch (error) {
+    reportError = error.message;
+    latestReport = null;
+  }
+}
 
 const [ordersResult, customersResult] = await Promise.all([
   sendApi('/api/orders', 'GET'),
@@ -2406,6 +2762,80 @@ const canCancel = [
 
     }).join('');
 
+
+    // DATA UNTUK GRAFIK DAN LAPORAN
+    const reportDailySales = Array.isArray(reportData?.salesByDate)
+      ? reportData.salesByDate
+      : [];
+
+    const reportPaymentMethods = Array.isArray(reportData?.paymentMethods)
+      ? reportData.paymentMethods
+      : [];
+
+    const reportOrders = Array.isArray(reportData?.orders)
+      ? reportData.orders
+      : [];
+
+      // FILTER KHUSUS DETAIL TRANSAKSI
+    const reportFilteredOrders = reportOrders.filter(order =>
+      reportDetailOrderType === 'ALL' ||
+      order.orderType === reportDetailOrderType
+    );
+    const reportSummary = reportData?.summary || {};
+
+    // MENGELOMPOKKAN PENJUALAN BERDASARKAN BULAN
+const monthlySalesMap = new Map();
+
+for (const day of reportDailySales) {
+
+  const monthKey = String(day.date || '').slice(0, 7);
+
+  if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+    continue;
+  }
+
+  if (!monthlySalesMap.has(monthKey)) {
+    monthlySalesMap.set(monthKey, {
+      month: monthKey,
+      revenue: 0,
+      paidOrders: 0
+    });
+  }
+
+  const monthly = monthlySalesMap.get(monthKey);
+
+  monthly.revenue += Number(day.revenue) || 0;
+  monthly.paidOrders += Number(day.paidOrders) || 0;
+}
+
+// DATA GRAFIK BULANAN
+const reportMonthlySales = Array.from(
+  monthlySalesMap.values()
+)
+  .sort((a, b) => a.month.localeCompare(b.month))
+  .map(month => ({
+    ...month,
+    label: new Date(
+      `${month.month}-01T12:00:00+07:00`
+    ).toLocaleDateString('id-ID', {
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Jakarta'
+    })
+  }));
+
+// OMZET BULAN TERBESAR
+const reportMaxMonthlyRevenue = reportMonthlySales.reduce(
+  (max, month) =>
+    Math.max(max, Number(month.revenue) || 0),
+  0
+);
+
+    const reportMaxPaymentRevenue = reportPaymentMethods.reduce(
+      (max, item) => Math.max(max, Number(item.revenue) || 0),
+      0
+    );
+
     // TAMPILAN DASHBOARD
     document.querySelector('#app').innerHTML = `
 
@@ -2439,6 +2869,10 @@ const canCancel = [
             data-tab="menu">Menu</button>
 
           <button type="button"
+            class="side ${tab === 'vouchers' ? 'active' : ''}"
+            data-tab="vouchers">Voucher</button>
+
+          <button type="button"
             class="side ${tab === 'reports' ? 'active' : ''}"
             data-tab="reports">Laporan</button>
 
@@ -2466,6 +2900,7 @@ const canCancel = [
                   : tab === 'dinein' ? 'Pesanan Dine-in'
                   : tab === 'customers' ? 'Data Pelanggan'
                   : tab === 'menu' ? 'Kelola Menu'
+                  : tab === 'vouchers' ? 'Kelola Voucher'
                   : 'Laporan Penjualan'
                 }
               </h1>
@@ -2622,34 +3057,685 @@ const canCancel = [
           }
 
           ${
-            tab === 'reports'
+            tab === 'vouchers'
               ? `
                 <section class="admin-panel active-panel">
 
-                  <div class="admin-stats">
-                    <div><small>Omzet dibayar</small><b>${rupiah(paidRevenue)}</b></div>
-                    <div><small>Pesanan selesai</small><b>${statusCount('Pesanan selesai')}</b></div>
-                    <div><small>Online</small><b>${onlineOrders.length}</b></div>
-                    <div><small>Dine-in</small><b>${dineinOrders.length}</b></div>
+                  <div class="admin-section-head">
+                    <div>
+                      <h2>Manajemen Voucher</h2>
+                      <p class="admin-help">
+                        Buat dan kelola promo untuk pelanggan Makanin.
+                      </p>
+                    </div>
                   </div>
 
-                  <div class="admin-section">
-                    <div class="admin-section-head">
-                      <h2>Ringkasan penjualan</h2>
+                  ${
+                    voucherError
+                      ? `<div class="no-data">${safe(voucherError)}</div>`
+                      : ''
+                  }
+
+                  <form id="voucherForm" class="voucher-form">
+
+                    <input type="hidden" id="voucherId">
+
+                    <h3 id="voucherFormTitle">Tambah Voucher Baru</h3>
+
+                    <div class="voucher-form-grid">
+
+                      <label>
+                        Kode Voucher
+                        <input
+                          type="text"
+                          id="voucherCode"
+                          placeholder="Contoh: HEMAT20"
+                          maxlength="30"
+                          required>
+                      </label>
+
+                      <label>
+                        Deskripsi
+                        <input
+                          type="text"
+                          id="voucherDescription"
+                          placeholder="Promo spesial pelanggan">
+                      </label>
+
+                      <label>
+                        Jenis Diskon
+                        <select id="voucherDiscountType" required>
+                          <option value="PERCENTAGE">Persentase (%)</option>
+                          <option value="FIXED">Potongan Nominal (Rp)</option>
+                        </select>
+                      </label>
+
+                      <label>
+                        Nilai Diskon
+                        <input
+                          type="number"
+                          id="voucherDiscountValue"
+                          min="1"
+                          step="1"
+                          required>
+                      </label>
+
+                      <label>
+                        Minimum Pembelian (Rp)
+                        <input
+                          type="number"
+                          id="voucherMinimum"
+                          min="0"
+                          value="0"
+                          required>
+                      </label>
+
+                      <label>
+                        Maksimum Diskon (Rp)
+                        <input
+                          type="number"
+                          id="voucherMaximum"
+                          min="1"
+                          placeholder="Opsional">
+                      </label>
+
+                      <label>
+                        Mulai Berlaku
+                        <input
+                          type="datetime-local"
+                          id="voucherStarts"
+                          required>
+                      </label>
+
+                      <label>
+                        Berakhir
+                        <input
+                          type="datetime-local"
+                          id="voucherExpires"
+                          required>
+                      </label>
+
+                      <label>
+                        Batas Penggunaan
+                        <input
+                          type="number"
+                          id="voucherLimit"
+                          min="1"
+                          placeholder="Kosong = tidak terbatas">
+                      </label>
+
+                      <label>
+                        Status Voucher
+                        <select id="voucherActive">
+                          <option value="true">Aktif</option>
+                          <option value="false">Nonaktif</option>
+                        </select>
+                      </label>
+
                     </div>
 
-                    <div class="report-table">
-                      <div><span>Total transaksi</span><b>${orders.length}</b></div>
-                      <div><span>Sudah dibayar</span><b>${orders.filter(o => o.paid || o.paymentStatus === 'Sudah Dibayar').length}</b></div>
-                      <div><span>Belum dibayar</span><b>${orders.filter(o => !(o.paid || o.paymentStatus === 'Sudah Dibayar')).length}</b></div>
-                      <div><span>Nilai seluruh pesanan</span><b>${rupiah(orders.reduce((s, o) => s + Number(o.total || 0), 0))}</b></div>
+                    <div class="voucher-form-actions">
+
+                      <button
+                        type="submit"
+                        class="btn primary"
+                        id="voucherSubmit">
+                        Simpan Voucher
+                      </button>
+
+                      <button
+                        type="button"
+                        class="btn outline"
+                        id="voucherCancelEdit"
+                        hidden>
+                        Batal Edit
+                      </button>
+
                     </div>
+
+                    <p id="voucherFeedback" class="voucher-feedback"></p>
+
+                  </form>
+
+                  <div class="voucher-list">
+
+                    <div class="admin-section-head">
+                      <h2>Daftar Voucher</h2>
+                      <span>${vouchersNow.length} voucher</span>
+                    </div>
+
+                    <div class="voucher-table-wrap">
+
+                      <table class="voucher-table">
+
+                        <thead>
+                          <tr>
+                            <th>Kode</th>
+                            <th>Diskon</th>
+                            <th>Minimum</th>
+                            <th>Penggunaan</th>
+                            <th>Periode</th>
+                            <th>Status</th>
+                            <th>Aksi</th>
+                          </tr>
+                        </thead>
+
+                        <tbody>
+
+                          ${
+                            vouchersNow.length
+                              ? vouchersNow.map(v => {
+
+                                  const discount =
+                                    v.discountType === 'PERCENTAGE'
+                                      ? `${v.discountValue}%`
+                                      : rupiah(v.discountValue);
+
+                                  const usage =
+                                    `${v.usedCount || 0} / ${
+                                      v.usageLimit ?? '∞'
+                                    }`;
+
+                                  const period =
+                                    `${new Date(v.startsAt).toLocaleDateString('id-ID')}
+                                    - ${new Date(v.expiresAt).toLocaleDateString('id-ID')}`;
+
+                                  return `
+                                    <tr>
+
+                                      <td>
+                                        <strong>${safe(v.code)}</strong>
+                                        <small>${safe(v.description || '-')}</small>
+                                      </td>
+
+                                      <td>${safe(discount)}</td>
+
+                                      <td>${rupiah(v.minimumPurchase)}</td>
+
+                                      <td>${safe(usage)}</td>
+
+                                      <td>${safe(period)}</td>
+
+                                      <td>
+                                        <span class="voucher-status ${
+                                          v.isActive ? 'active' : 'inactive'
+                                        }">
+                                          ${v.isActive ? 'Aktif' : 'Nonaktif'}
+                                        </span>
+                                      </td>
+
+                                      <td>
+                                        <div class="voucher-actions">
+
+                                          <button
+                                            type="button"
+                                            data-edit-voucher="${v.id}">
+                                            Edit
+                                          </button>
+
+                                          <button
+                                            type="button"
+                                            class="danger"
+                                            data-delete-voucher="${v.id}">
+                                            Hapus
+                                          </button>
+
+                                        </div>
+                                      </td>
+
+                                    </tr>
+                                  `;
+
+                                }).join('')
+                              : `
+                                <tr>
+                                  <td colspan="7">
+                                    Belum ada voucher.
+                                  </td>
+                                </tr>
+                              `
+                          }
+
+                        </tbody>
+
+                      </table>
+
+                    </div>
+
                   </div>
 
                 </section>
               `
               : ''
           }
+
+          ${
+            tab === 'reports'
+              ? `
+                <section class="admin-panel active-panel report-page">
+
+                  <!-- HEADER DAN FILTER -->
+                  <div class="report-card report-toolbar">
+
+                    <div class="report-toolbar-top">
+                      <div>
+                        <h2>Laporan Penjualan</h2>
+                        <p>
+                          Pantau omzet dan transaksi restoran berdasarkan periode.
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        class="btn primary"
+                        id="exportReport"
+                        ${reportData ? '' : 'disabled'}>
+                        Ekspor CSV
+                      </button>
+                    </div>
+
+                    <form id="reportFilterForm" class="report-filter">
+
+                      <label>
+                        Tanggal Awal
+                        <input
+                          type="date"
+                          id="reportStartDate"
+                          value="${safe(reportFilters.startDate)}">
+                      </label>
+
+                      <label>
+                        Tanggal Akhir
+                        <input
+                          type="date"
+                          id="reportEndDate"
+                          value="${safe(reportFilters.endDate)}">
+                      </label>
+
+                      <div class="report-filter-actions">
+
+                        <button type="submit" class="btn primary">
+                          Tampilkan
+                        </button>
+
+                        <button
+                          type="button"
+                          class="btn"
+                          id="resetReportFilter">
+                          Reset
+                        </button>
+                      </div>
+
+                    </form>
+
+                  </div>
+
+                  ${
+                    reportError
+                      ? `<div class="message error">${safe(reportError)}</div>`
+                      : reportData
+                        ? `
+
+                          <!-- RINGKASAN -->
+                          <div class="report-kpi-grid">
+
+                            <article class="report-kpi-card">
+                              <span>Total Omzet</span>
+                              <strong>
+                                ${rupiah(Number(reportSummary.totalRevenue || 0))}
+                              </strong>
+                              <small>Pembayaran yang sudah lunas</small>
+                            </article>
+
+                            <article class="report-kpi-card">
+                              <span>Total Pesanan</span>
+                              <strong>${Number(reportSummary.totalOrders || 0)}</strong>
+                              <small>Seluruh transaksi</small>
+                            </article>
+
+                            <article class="report-kpi-card">
+                              <span>Sudah Dibayar</span>
+                              <strong>${Number(reportSummary.paidOrders || 0)}</strong>
+                              <small>Transaksi lunas</small>
+                            </article>
+
+                            <article class="report-kpi-card">
+                              <span>Pesanan Selesai</span>
+                              <strong>${Number(reportSummary.completedOrders || 0)}</strong>
+                              <small>Transaksi selesai</small>
+                            </article>
+
+                          </div>
+
+                          <!-- JENIS PESANAN -->
+                          <div class="report-order-mix">
+
+                            <div>
+                              <span>Pesanan Online</span>
+                              <strong>${Number(reportData.orderTypes?.DELIVERY || 0)}</strong>
+                            </div>
+
+                            <div>
+                              <span>Pesanan Dine-in</span>
+                              <strong>${Number(reportData.orderTypes?.DINE_IN || 0)}</strong>
+                            </div>
+
+                          </div>
+
+                          <!-- GRAFIK DAN PEMBAYARAN -->
+                          <div class="report-content-grid">
+                          <section class="report-card">
+
+                            <div class="report-card-heading">
+                              <div>
+                                <h3>Grafik Penjualan Bulanan</h3>
+                                <p>
+                                  Omzet berdasarkan pembayaran yang sudah lunas.
+                                </p>
+                              </div>
+
+                              <span>${reportMonthlySales.length} bulan</span>
+                            </div>
+
+                            ${
+                              reportMonthlySales.length
+                                ? `
+                                  <div class="report-chart-scroll">
+                                    <div class="report-chart">
+
+                                      ${
+                                        reportMonthlySales.map(month => {
+                                          const revenue = Math.max(
+                                            0,
+                                            Number(month.revenue) || 0
+                                          );
+
+                                          const barHeight =
+                                            reportMaxMonthlyRevenue > 0
+                                              ? Math.max(
+                                                  6,
+                                                  Math.round(
+                                                    revenue /
+                                                    reportMaxMonthlyRevenue * 100
+                                                  )
+                                                )
+                                              : 6;
+
+                                          return `
+                                            <div
+                                              class="report-chart-column"
+                                              title="${safe(month.label)}: ${rupiah(revenue)}">
+
+                                              <span class="report-chart-value">
+                                                ${rupiah(revenue)}
+                                              </span>
+
+                                              <div class="report-chart-track">
+                                                <div
+                                                  class="report-chart-bar"
+                                                  style="height:${barHeight}%">
+                                                </div>
+                                              </div>
+
+                                              <span class="report-chart-date">
+                                                ${safe(month.label)}
+                                              </span>
+
+                                              <small class="report-chart-count">
+                                                ${Number(month.paidOrders || 0)} transaksi lunas
+                                              </small>
+
+                                            </div>
+                                          `;
+                                        }).join('')
+                                      }
+
+                                    </div>
+                                  </div>
+                                `
+                                : `
+                                  <div class="report-empty">
+                                    Belum ada data penjualan bulanan.
+                                  </div>
+                                `
+                            }
+
+                          </section>
+
+                            <!-- METODE PEMBAYARAN -->
+                            <section class="report-card">
+
+                              <div class="report-card-heading">
+                                <div>
+                                  <h3>Metode Pembayaran</h3>
+                                  <p>Ringkasan pembayaran lunas.</p>
+                                </div>
+                              </div>
+
+                              ${
+                                reportPaymentMethods.length
+                                  ? `
+                                    <div class="report-payment-list">
+
+                                      ${
+                                        reportPaymentMethods.map(item => {
+
+                                          const revenue = Math.max(
+                                            0,
+                                            Number(item.revenue) || 0
+                                          );
+
+                                          const width =
+                                            reportMaxPaymentRevenue > 0
+                                              ? Math.round(
+                                                  revenue /
+                                                  reportMaxPaymentRevenue * 100
+                                                )
+                                              : 0;
+
+                                          return `
+                                            <div class="report-payment-item">
+
+                                              <div class="report-payment-head">
+                                                <span>
+                                                  ${safe(methodLabels[item.method] || item.method)}
+                                                </span>
+
+                                                <strong>
+                                                  ${rupiah(revenue)}
+                                                </strong>
+                                              </div>
+
+                                              <div class="report-payment-progress">
+                                                <span style="width:${width}%"></span>
+                                              </div>
+
+                                              <small>
+                                                ${Number(item.paidOrders || 0)}
+                                                pembayaran lunas
+                                              </small>
+
+                                            </div>
+                                          `;
+                                        }).join('')
+                                      }
+
+                                    </div>
+                                  `
+                                  : `
+                                    <div class="report-empty">
+                                      Belum ada data pembayaran.
+                                    </div>
+                                  `
+                              }
+
+                            </section>
+
+                          </div>
+
+                          <!-- DETAIL TRANSAKSI -->
+                          <section class="report-card report-transactions">
+
+                            <div class="report-table-heading">
+                              <div class="report-table-title">
+                                <h3>Detail Transaksi</h3>
+                                <p>Daftar pesanan berdasarkan periode dan jenis pesanan.</p>
+                              </div>
+
+                              <div class="report-table-tools">
+
+                                <label class="report-detail-filter">
+                                  <span>Jenis Pesanan</span>
+
+                                  <select id="reportDetailOrderType">
+
+                                    <option
+                                      value="ALL"
+                                      ${reportDetailOrderType === 'ALL' ? 'selected' : ''}>
+                                      Semua Pesanan
+                                    </option>
+
+                                    <option
+                                      value="DINE_IN"
+                                      ${reportDetailOrderType === 'DINE_IN' ? 'selected' : ''}>
+                                      Makan di Tempat
+                                    </option>
+
+                                    <option
+                                      value="DELIVERY"
+                                      ${reportDetailOrderType === 'DELIVERY' ? 'selected' : ''}>
+                                      Pesan Antar
+                                    </option>
+
+                                  </select>
+                                </label>
+
+                                <span>${reportFilteredOrders.length} transaksi</span>
+
+                              </div>
+                            </div>
+
+                            <div class="report-table-scroll">
+
+                              <table class="report-data-table">
+
+                                <thead>
+                                  <tr>
+                                    <th>Kode Pesanan</th>
+                                    <th>Tanggal</th>
+                                    <th>Pelanggan</th>
+                                    <th>Jenis</th>
+                                    <th>Status</th>
+                                    <th>Pembayaran</th>
+                                    <th>Total</th>
+                                  </tr>
+                                </thead>
+
+                                <tbody>
+
+                                  ${
+                                    reportFilteredOrders.length
+                                         ? reportFilteredOrders.map(order => {
+
+                                          const date = new Date(order.createdAt);
+
+                                          const dateText =
+                                            Number.isNaN(date.getTime())
+                                              ? '—'
+                                              : date.toLocaleString('id-ID', {
+                                                  timeZone: 'Asia/Jakarta',
+                                                  day: '2-digit',
+                                                  month: 'short',
+                                                  year: 'numeric',
+                                                  hour: '2-digit',
+                                                  minute: '2-digit'
+                                                });
+
+                                          const statusClass =
+                                            order.status === 'CANCELLED'
+                                              ? 'is-cancelled'
+                                              : order.status === 'COMPLETED'
+                                                ? 'is-completed'
+                                                : '';
+
+                                          const paymentClass =
+                                            order.paymentStatus === 'PAID'
+                                              ? 'is-paid'
+                                              : order.paymentStatus === 'REFUNDED'
+                                                ? 'is-refunded'
+                                                : 'is-unpaid';
+
+                                          return `
+                                            <tr>
+
+                                              <td>
+                                                <strong>${safe(order.orderCode)}</strong>
+                                              </td>
+
+                                              <td>${safe(dateText)}</td>
+
+                                              <td>
+                                                ${safe(order.customerName)}
+                                                <small>${safe(order.customerPhone)}</small>
+                                              </td>
+
+                                              <td>
+                                                ${order.orderType === 'DELIVERY'
+                                                  ? 'Online'
+                                                  : 'Dine-in'}
+                                              </td>
+
+                                              <td>
+                                                <span class="report-status ${statusClass}">
+                                                  ${safe(statusLabels[order.status] || order.status)}
+                                                </span>
+                                              </td>
+
+                                              <td>
+                                                ${safe(methodLabels[order.paymentMethod] || order.paymentMethod)}
+                                                <small class="report-payment-status ${paymentClass}">
+                                                  ${safe(paymentLabels[order.paymentStatus] || order.paymentStatus)}
+                                                </small>
+                                              </td>
+
+                                              <td>
+                                                <strong>
+                                                  ${rupiah(Number(order.total || 0))}
+                                                </strong>
+                                              </td>
+
+                                            </tr>
+                                          `;
+                                        }).join('')
+                                      : `
+                                        <tr>
+                                          <td colspan="7">
+                                            Belum ada transaksi pada periode ini.
+                                          </td>
+                                        </tr>
+                                      `
+                                  }
+
+                                </tbody>
+
+                              </table>
+
+                            </div>
+
+                          </section>
+
+                        `
+                        : `
+                          <div class="report-empty">
+                            Data laporan belum tersedia.
+                          </div>
+                        `
+                  }
+
+                </section>
+              `
+              : ''
+            }
 
         </main>
       </div>
@@ -2663,6 +3749,362 @@ const canCancel = [
       b.addEventListener('click', () => {
         location.hash = b.dataset.tab;
       });
+    });
+
+
+// FILTER LAPORAN BERDASARKAN TANGGAL
+document.querySelector('#reportFilterForm')
+  ?.addEventListener('submit', async e => {
+
+    e.preventDefault();
+
+    const startDate =
+      document.querySelector('#reportStartDate').value;
+
+    const endDate =
+      document.querySelector('#reportEndDate').value;
+
+    if (startDate && endDate && startDate > endDate) {
+      alert('Tanggal awal tidak boleh melebihi tanggal akhir.');
+      return;
+    }
+
+    reportFilters = {
+      startDate,
+      endDate
+    };
+
+    await render();
+  });
+
+// RESET FILTER LAPORAN
+document.querySelector('#resetReportFilter')
+  ?.addEventListener('click', async () => {
+
+    reportDetailOrderType = 'ALL';
+
+    reportFilters = {
+      startDate: '',
+      endDate: ''
+    };
+
+    await render();
+  });
+
+
+// FILTER DETAIL TRANSAKSI
+document.querySelector('#reportDetailOrderType')
+  ?.addEventListener('change', async e => {
+
+    reportDetailOrderType = e.target.value || 'ALL';
+
+    await render();
+  });
+
+// EKSPOR LAPORAN KE CSV
+document.querySelector('#exportReport')
+  ?.addEventListener('click', () => {
+
+    if (!latestReport) {
+      alert('Data laporan belum tersedia.');
+      return;
+    }
+
+    const headers = [
+      'Kode Pesanan',
+      'Tanggal',
+      'Nama Pelanggan',
+      'Nomor HP',
+      'Jenis Pesanan',
+      'Status Pesanan',
+      'Metode Pembayaran',
+      'Status Pembayaran',
+      'Subtotal',
+      'Ongkir',
+      'Diskon',
+      'Total'
+    ];
+
+    const csvCell = value => {
+      let text = String(value ?? '');
+
+      // Mencegah formula CSV dari data teks
+      if (/^[=+\-@]/.test(text)) {
+        text = "'" + text;
+      }
+
+      return `"${text.replace(/"/g, '""')}"`;
+    };
+
+    const exportOrders = (latestReport.orders || []).filter(order =>
+      reportDetailOrderType === 'ALL' ||
+      order.orderType === reportDetailOrderType
+    );
+
+    const rows = exportOrders.map(order => [
+      order.orderCode,
+
+      new Date(order.createdAt).toLocaleString('id-ID', {
+        timeZone: 'Asia/Jakarta'
+      }),
+
+      order.customerName,
+      order.customerPhone,
+
+      order.orderType === 'DELIVERY'
+        ? 'Online'
+        : 'Dine In',
+
+      order.status,
+      order.paymentMethod,
+      order.paymentStatus,
+
+      Number(order.subtotal || 0),
+      Number(order.deliveryFee || 0),
+      Number(order.discountAmount || 0),
+      Number(order.total || 0)
+    ]);
+
+    const csv = '\uFEFF' +
+      [headers, ...rows]
+        .map(row => row.map(csvCell).join(';'))
+        .join('\r\n');
+
+    const blob = new Blob(
+      [csv],
+      { type: 'text/csv;charset=utf-8;' }
+    );
+
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+
+    link.href = url;
+
+    link.download =
+      `laporan-penjualan-${reportFilters.startDate || 'semua'}-${reportFilters.endDate || 'semua'}.csv`;
+
+    document.body.appendChild(link);
+
+    link.click();
+
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+
+    // MANAJEMEN VOUCHER
+
+    const voucherForm = document.querySelector('#voucherForm');
+
+    const toLocalDateTime = value => {
+      const date = new Date(value);
+
+      if (Number.isNaN(date.getTime())) return '';
+
+      const local = new Date(
+        date.getTime() - date.getTimezoneOffset() * 60000
+      );
+
+      return local.toISOString().slice(0, 16);
+    };
+
+    if (voucherForm) {
+
+      voucherForm.addEventListener('submit', async e => {
+        e.preventDefault();
+
+        const id = document.querySelector('#voucherId').value;
+
+        const feedback = document.querySelector('#voucherFeedback');
+        const button = document.querySelector('#voucherSubmit');
+
+        const starts = document.querySelector('#voucherStarts').value;
+        const expires = document.querySelector('#voucherExpires').value;
+
+        if (!starts || !expires) {
+          feedback.textContent = 'Lengkapi periode voucher.';
+          return;
+        }
+
+        const payload = {
+          code: document.querySelector('#voucherCode').value.trim(),
+
+          description:
+            document.querySelector('#voucherDescription').value.trim(),
+
+          discountType:
+            document.querySelector('#voucherDiscountType').value,
+
+          discountValue:
+            Number(document.querySelector('#voucherDiscountValue').value),
+
+          minimumPurchase:
+            Number(document.querySelector('#voucherMinimum').value || 0),
+
+          maximumDiscount:
+            document.querySelector('#voucherMaximum').value === ''
+              ? null
+              : Number(document.querySelector('#voucherMaximum').value),
+
+          startsAt: new Date(starts).toISOString(),
+
+          expiresAt: new Date(expires).toISOString(),
+
+          usageLimit:
+            document.querySelector('#voucherLimit').value === ''
+              ? null
+              : Number(document.querySelector('#voucherLimit').value),
+
+          isActive:
+            document.querySelector('#voucherActive').value === 'true'
+        };
+
+        button.disabled = true;
+        button.textContent = 'Menyimpan...';
+
+        try {
+
+          await sendApi(
+            '/api/admin/vouchers',
+            id ? 'PATCH' : 'POST',
+            id ? { ...payload, id: Number(id) } : payload
+          );
+
+          alert(
+            id
+              ? 'Voucher berhasil diperbarui.'
+              : 'Voucher berhasil dibuat.'
+          );
+
+          await render();
+
+        } catch (error) {
+
+          feedback.textContent = error.message;
+          feedback.className = 'voucher-feedback error';
+
+        } finally {
+
+          button.disabled = false;
+          button.textContent = 'Simpan Voucher';
+
+        }
+      });
+
+    }
+
+    // EDIT VOUCHER
+    document.querySelectorAll('[data-edit-voucher]').forEach(btn => {
+
+      btn.addEventListener('click', () => {
+
+        const voucher = vouchersNow.find(
+          v => String(v.id) === btn.dataset.editVoucher
+        );
+
+        if (!voucher) return;
+
+        document.querySelector('#voucherId').value = voucher.id;
+        document.querySelector('#voucherCode').value = voucher.code;
+        document.querySelector('#voucherDescription').value =
+          voucher.description || '';
+
+        document.querySelector('#voucherDiscountType').value =
+          voucher.discountType;
+
+        document.querySelector('#voucherDiscountValue').value =
+          voucher.discountValue;
+
+        document.querySelector('#voucherMinimum').value =
+          voucher.minimumPurchase;
+
+        document.querySelector('#voucherMaximum').value =
+          voucher.maximumDiscount ?? '';
+
+        document.querySelector('#voucherStarts').value =
+          toLocalDateTime(voucher.startsAt);
+
+        document.querySelector('#voucherExpires').value =
+          toLocalDateTime(voucher.expiresAt);
+
+        document.querySelector('#voucherLimit').value =
+          voucher.usageLimit ?? '';
+
+        document.querySelector('#voucherActive').value =
+          String(voucher.isActive);
+
+        document.querySelector('#voucherFormTitle').textContent =
+          'Edit Voucher';
+
+        document.querySelector('#voucherSubmit').textContent =
+          'Simpan Perubahan';
+
+        document.querySelector('#voucherCancelEdit').hidden = false;
+
+        document.querySelector('#voucherForm').scrollIntoView({
+          behavior: 'smooth',
+          block: 'start'
+        });
+
+      });
+
+    });
+
+    // BATAL EDIT VOUCHER
+    document.querySelector('#voucherCancelEdit')
+      ?.addEventListener('click', () => {
+
+        document.querySelector('#voucherForm').reset();
+
+        document.querySelector('#voucherId').value = '';
+
+        document.querySelector('#voucherFormTitle').textContent =
+          'Tambah Voucher Baru';
+
+        document.querySelector('#voucherSubmit').textContent =
+          'Simpan Voucher';
+
+        document.querySelector('#voucherCancelEdit').hidden = true;
+
+        document.querySelector('#voucherFeedback').textContent = '';
+
+      });
+
+    // HAPUS VOUCHER
+    document.querySelectorAll('[data-delete-voucher]').forEach(btn => {
+
+      btn.addEventListener('click', async () => {
+
+        const id = btn.dataset.deleteVoucher;
+
+        if (!confirm('Yakin ingin menghapus voucher ini?')) {
+          return;
+        }
+
+        btn.disabled = true;
+
+        try {
+
+          await sendApi(
+            `/api/admin/vouchers?id=${encodeURIComponent(id)}`,
+            'DELETE'
+          );
+
+          alert('Voucher berhasil dihapus.');
+
+          await render();
+
+        } catch (error) {
+
+          alert(error.message);
+          btn.disabled = false;
+
+        }
+
+      });
+
     });
 
     // LOGOUT
