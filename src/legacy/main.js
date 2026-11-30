@@ -1356,6 +1356,12 @@ function checkoutPage(){
  let appliedVoucherCode = '';
  let appliedDiscountAmount = 0;
 
+ // DATA CATATAN PESANAN
+  let addressDraft = u.address || '';
+  let tableNumberDraft = '';
+  let notesForKitchenDraft = '';
+  let notesForCourierDraft = '';
+
  document.querySelector('#app').innerHTML = `
  ${nav()}
  <main class="inner-page">
@@ -1521,6 +1527,19 @@ function checkoutPage(){
    const phone =
     document.querySelector('#coPhone')?.value || u.phone || '';
 
+   // Pertahankan data ketika jenis pesanan diganti
+addressDraft =
+    document.querySelector('#coAddress')?.value ?? addressDraft;
+
+tableNumberDraft =
+    document.querySelector('#tableNumber')?.value ?? tableNumberDraft;
+
+notesForKitchenDraft =
+    document.querySelector('#coNotesKitchen')?.value ?? notesForKitchenDraft;
+
+notesForCourierDraft =
+    document.querySelector('#coNotesCourier')?.value ?? notesForCourierDraft;
+
    document.querySelector('#dynamicCheckout').innerHTML = `
     <h2>${delivery ? 'Data pengantaran' : 'Data pelanggan'}</h2>
 
@@ -1534,13 +1553,35 @@ function checkoutPage(){
 
     ${delivery ? `
      <label>Alamat pengantaran
-      <textarea id="coAddress" rows="3" required>${escapeHtml(u.address || '')}</textarea>
+      <textarea id="coAddress" rows="3" required>${escapeHtml(addressDraft)}</textarea>
      </label>
     ` : `
      <label>No. meja
-      <input id="tableNumber" required placeholder="Contoh: A12">
+      <input id="tableNumber" value="${escapeHtml(tableNumberDraft)}" required placeholder="Contoh: A12">
      </label>
     `}
+
+    <h2>Catatan pesanan</h2>
+
+    <label>
+      Catatan untuk dapur (Opsional)
+      <textarea
+        id="coNotesKitchen"
+        rows="2"
+        placeholder="Contoh: tidak pedas, tanpa bawang"
+      >${escapeHtml(notesForKitchenDraft)}</textarea>
+    </label>
+
+    ${delivery ? `
+      <label>
+        Catatan untuk kurir (Opsional)
+        <textarea
+          id="coNotesCourier"
+          rows="2"
+          placeholder="Contoh: titip di satpam"
+        >${escapeHtml(notesForCourierDraft)}</textarea>
+      </label>
+    ` : ''}
 
     <h2>Metode pembayaran</h2>
 
@@ -1856,12 +1897,22 @@ function checkoutPage(){
       phone,
       address,
       tableNumber: table,
-      voucherCode: appliedVoucherCode,
-      items: getCart().map(x => ({
-       id: Number(x.id),
-       qty: Number(x.qty)
-      }))
-     })
+
+  // CATATAN PESANAN
+  notesForKitchen:
+    document.querySelector('#coNotesKitchen')?.value.trim() || '',
+
+  notesForCourier:
+    document.querySelector('#coNotesCourier')?.value.trim() || '',
+
+  // Voucher tetap dipertahankan
+  voucherCode: appliedVoucherCode,
+
+  items: getCart().map(x => ({
+    id: Number(x.id),
+    qty: Number(x.qty)
+  }))
+  })
     });
 
     const result = await response.json();
@@ -2032,18 +2083,38 @@ async function ordersPage() {
         </div>
 
         ${o.orderType === 'DELIVERY' ? `
-          <div class="delivery-detail">
-            <b>Alamat pengantaran</b>
-            <span>${escapeHtml(o.customerName)}</span>
-            <span>${escapeHtml(o.customerPhone)}</span>
-            <span>${escapeHtml(o.deliveryAddress || '')}</span>
-          </div>
-        ` : `
-          <div class="delivery-detail">
-            <b>Pesanan makan di tempat</b>
-            <span>Meja ${escapeHtml(o.tableNumber || '-')}</span>
-          </div>
-          `}
+  <div class="delivery-detail">
+    <b>Alamat pengantaran</b>
+    <span>${escapeHtml(o.customerName)}</span>
+    <span>${escapeHtml(o.customerPhone)}</span>
+    <span>${escapeHtml(o.deliveryAddress || '')}</span>
+  </div>
+` : `
+  <div class="delivery-detail">
+    <b>Pesanan makan di tempat</b>
+    <span>Meja ${escapeHtml(o.tableNumber || '-')}</span>
+  </div>
+`}
+
+${(o.notesForKitchen ||
+   (o.orderType === 'DELIVERY' && o.notesForCourier)) ? `
+  <div class="delivery-detail">
+    <b>Catatan pesanan</b>
+
+    ${o.notesForKitchen ? `
+      <span>
+        Untuk dapur: ${escapeHtml(o.notesForKitchen)}
+      </span>
+    ` : ''}
+
+    ${o.orderType === 'DELIVERY' && o.notesForCourier ? `
+      <span>
+        Untuk kurir: ${escapeHtml(o.notesForCourier)}
+      </span>
+    ` : ''}
+  </div>
+` : ''}
+
       ${o.status === 'PENDING_CONFIRMATION' ? `
           <div class="customer-cancel-area">
               <button
@@ -2213,7 +2284,8 @@ const getData = async () => {
     },
 
     tableNumber: o.tableNumber,
-
+    notesForKitchen: o.notesForKitchen || '',
+    notesForCourier: o.notesForCourier || '',
     items: (o.items || []).map(i => ({
       id: i.foodId,
       name: i.foodName,
@@ -2398,6 +2470,8 @@ const orders = rawOrders.map(o => ({
   },
 
   tableNumber: o.tableNumber,
+  notesForKitchen: o.notesForKitchen || '',
+  notesForCourier: o.notesForCourier || '',
 
   items: (o.items || []).map(i => ({
     name: i.foodName,
@@ -2592,6 +2666,27 @@ const canCancel = [
                     : 'Meja belum diisi')}
               </b>
             </div>
+
+            ${(o.notesForKitchen ||
+              (online && o.notesForCourier)) ? `
+              <div class="wide">
+                <span class="admin-label">Catatan pesanan</span>
+
+                ${o.notesForKitchen ? `
+                  <small>
+                    <b>Untuk dapur:</b>
+                    ${safe(o.notesForKitchen)}
+                  </small>
+                ` : ''}
+
+                ${online && o.notesForCourier ? `
+                  <small>
+                    <b>Untuk kurir:</b>
+                    ${safe(o.notesForCourier)}
+                  </small>
+                ` : ''}
+              </div>
+            ` : ''}
 
             <div class="wide">
               <span class="admin-label">Menu dipesan</span>

@@ -105,6 +105,27 @@ export async function POST(request) {
     const address = String(body.address || "").trim();
     const tableNumber = String(body.tableNumber || "").trim();
 
+    // CATATAN PESANAN
+const notesForKitchen = String(
+  body.notesForKitchen || ""
+).trim();
+
+const notesForCourier = orderType === "DELIVERY"
+  ? String(body.notesForCourier || "").trim()
+  : "";
+  if (
+  notesForKitchen.length > 500 ||
+  notesForCourier.length > 500
+) {
+  return NextResponse.json(
+    {
+      success: false,
+      message: "Catatan maksimal 500 karakter."
+    },
+    { status: 400 }
+  );
+}
+
     if (!name || !/^[0-9]{10,13}$/.test(phone)) {
       return NextResponse.json(
         { success: false, message: "Data pelanggan tidak valid." },
@@ -350,7 +371,11 @@ export async function POST(request) {
           recipientPhone: orderType === "DELIVERY" ? phone : null,
 
           deliveryAddress: orderType === "DELIVERY" ? address : null,
-          tableNumber: orderType === "DINE_IN" ? tableNumber : null,
+         tableNumber: orderType === "DINE_IN" ? tableNumber : null,
+
+          // SIMPAN CATATAN PESANAN
+          notesForKitchen: notesForKitchen || null,
+          notesForCourier: notesForCourier || null,
 
           subtotal,
           deliveryFee,
