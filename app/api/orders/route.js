@@ -78,6 +78,10 @@ export async function POST(request) {
 
     const body = await request.json();
 
+    const voucherCode = String(body.voucherCode || "")
+      .trim()
+      .toUpperCase();
+
     const orderType = {
       "Dine In": "DINE_IN",
       "Online": "DELIVERY"
@@ -176,34 +180,103 @@ export async function POST(request) {
     }
 
     const foodMap = new Map(foods.map(f => [f.id, f]));
+  let subtotal = 0;
 
-    let subtotal = 0;
+  const orderItems = [...requested.entries()].map(([id, qty]) => {
+    const food = foodMap.get(id);
 
-    const orderItems = [...requested.entries()].map(([id, qty]) => {
-      const food = foodMap.get(id);
+    if (food.stock < qty) {
+      throw new Error(`Stok ${food.name} tidak mencukupi.`);
+    }
 
-      if (food.stock < qty) {
-        throw new Error(`Stok ${food.name} tidak mencukupi.`);
-      }
+    subtotal += food.price * qty;
 
-      subtotal += food.price * qty;
+    return {
+      foodId: food.id,
+      foodName: food.name,
+      unitPrice: food.price,
+      quantity: qty,
+      lineTotal: food.price * qty,
+      imageUrl: food.imageUrl
+    };
+  });
 
-      return {
-        foodId: food.id,
-        foodName: food.name,
-        unitPrice: food.price,
-        quantity: qty,
-        lineTotal: food.price * qty,
-        imageUrl: food.imageUrl
-      };
+  const deliveryFee =
+    orderType === "DELIVERY" && subtotal < 150000
+      ? 15000
+      : 0;
+
+  // =====================================
+  // VALIDASI VOUCHER CUSTOMER
+  // =====================================
+
+  let voucher = null;
+  let discountAmount = 0;
+  const voucherCheckedAt = new Date();
+
+  if (voucherCode) {
+    voucher = await prisma.voucher.findUnique({
+      where: { code: voucherCode }
     });
 
-    const deliveryFee =
-      orderType === "DELIVERY" && subtotal < 150000
-        ? 15000
-        : 0;
+    if (
+      !voucher ||
+      !voucher.isActive ||
+      voucher.startsAt > voucherCheckedAt ||
+      voucher.expiresAt < voucherCheckedAt
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Voucher tidak valid atau sudah kedaluwarsa."
+        },
+        { status: 400 }
+      );
+    }
 
-    const total = subtotal + deliveryFee;
+    if (
+      voucher.usageLimit !== null &&
+      voucher.usedCount >= voucher.usageLimit
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Kuota voucher sudah habis."
+        },
+        { status: 400 }
+      );
+    }
+
+    if (subtotal < voucher.minimumPurchase) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `Minimum pembelian voucher adalah Rp${voucher.minimumPurchase.toLocaleString("id-ID")}.`
+        },
+        { status: 400 }
+      );
+    }
+
+    let calculatedDiscount =
+      voucher.discountType === "PERCENTAGE"
+        ? Math.floor(subtotal * voucher.discountValue / 100)
+        : voucher.discountValue;
+
+    if (voucher.maximumDiscount !== null) {
+      calculatedDiscount = Math.min(
+        calculatedDiscount,
+        voucher.maximumDiscount
+      );
+    }
+
+    discountAmount = Math.min(
+      subtotal,
+      Math.max(0, calculatedDiscount)
+    );
+  }
+
+  const total = subtotal + deliveryFee - discountAmount;
+
 
 
     const order = await prisma.$transaction(async tx => {
@@ -230,6 +303,38 @@ export async function POST(request) {
         }
       }
 
+
+      // CATAT PENGGUNAAN VOUCHER SECARA ATOMIK
+      if (voucher) {
+
+        const voucherUsage = await tx.voucher.updateMany({
+          where: {
+            id: voucher.id,
+            code: voucher.code,
+            isActive: true,
+            startsAt: { lte: voucherCheckedAt },
+            expiresAt: { gte: voucherCheckedAt },
+            minimumPurchase: voucher.minimumPurchase,
+            discountType: voucher.discountType,
+            discountValue: voucher.discountValue,
+            maximumDiscount: voucher.maximumDiscount,
+            usageLimit: voucher.usageLimit,
+            ...(voucher.usageLimit !== null
+              ? { usedCount: { lt: voucher.usageLimit } }
+              : {})
+          },
+          data: {
+            usedCount: { increment: 1 }
+          }
+        });
+
+        if (!voucherUsage.count) {
+          throw new Error(
+            "Voucher sudah habis atau tidak lagi berlaku. Silakan pilih voucher lain."
+          );
+        }
+      }
+
       return tx.order.create({
         data: {
           orderCode: `MK-${Date.now()}-${randomUUID().slice(0, 8)}`,
@@ -249,8 +354,9 @@ export async function POST(request) {
 
           subtotal,
           deliveryFee,
-          discountAmount: 0,
+          discountAmount,
           total,
+          voucherId: voucher?.id ?? null,
 
           items: {
             create: orderItems
@@ -448,40 +554,52 @@ const updated = await prisma.$transaction(async tx => {
       throw new Error("STATUS_CONFLICT");
     }
 
-    // Kembalikan stok jika pesanan dibatalkan
-    if (status === "CANCELLED") {
-      const items = await tx.orderItem.findMany({
-        where: { orderId: id },
-        select: {
-          foodId: true,
-          quantity: true
+
+// Kembalikan stok jika pesanan dibatalkan
+if (status === "CANCELLED") {
+  const items = await tx.orderItem.findMany({
+    where: { orderId: id },
+    select: {
+      foodId: true,
+      quantity: true
+    }
+  });
+
+  for (const item of items) {
+    if (item.foodId === null) continue;
+
+    const currentFood = await tx.food.findUnique({
+      where: { id: item.foodId },
+      select: { stock: true }
+    });
+
+    if (!currentFood) continue;
+
+    await tx.food.update({
+      where: { id: item.foodId },
+      data: {
+        stock: { increment: item.quantity },
+        ...(currentFood.stock === 0
+          ? { isAvailable: true }
+          : {})
+      }
+    });
+  }
+
+  // Kembalikan kuota voucher jika pesanan dibatalkan
+    if (existing.voucherId !== null) {
+      await tx.voucher.updateMany({
+        where: {
+          id: existing.voucherId,
+          usedCount: { gt: 0 }
+        },
+        data: {
+          usedCount: { decrement: 1 }
         }
       });
-
-
-        for (const item of items) {
-          if (item.foodId === null) continue;
-
-          const currentFood = await tx.food.findUnique({
-            where: { id: item.foodId },
-            select: { stock: true }
-          });
-
-          if (!currentFood) continue;
-
-          await tx.food.update({
-            where: { id: item.foodId },
-            data: {
-              stock: { increment: item.quantity },
-              ...(currentFood.stock === 0
-                ? { isAvailable: true }
-                : {})
-            }
-          });
-        }
-
     }
   }
+}
 
   // Update pembayaran jika diminta
   if (paymentStatus) {
