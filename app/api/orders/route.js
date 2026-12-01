@@ -94,10 +94,11 @@ export async function POST(request) {
     }[body.orderType];
 
     const paymentMethod = {
-      "COD": "CASH",
-      "Transfer Bank": "BANK_TRANSFER",
-      "GoPay": "GOPAY"
-    }[body.payment];
+    "COD": "CASH",
+    "Transfer Bank": "BANK_TRANSFER",
+    "GoPay": "GOPAY",
+    "Midtrans": "MIDTRANS"
+  }[body.payment];
 
     if (!orderType || !paymentMethod) {
       return NextResponse.json(
@@ -156,7 +157,7 @@ const notesForCourier = orderType === "DELIVERY"
     if (
       (orderType === "DINE_IN" && paymentMethod !== "CASH") ||
       (orderType === "DELIVERY" &&
-        !["BANK_TRANSFER", "GOPAY"].includes(paymentMethod))
+        !["BANK_TRANSFER", "GOPAY", "MIDTRANS"].includes(paymentMethod))
     ) {
       return NextResponse.json(
         { success: false, message: "Metode pembayaran tidak sesuai." },

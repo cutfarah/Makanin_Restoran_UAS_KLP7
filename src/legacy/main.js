@@ -1654,12 +1654,18 @@ function cartPage(){
 
 
 function checkoutPage(){
- const u = currentUser();
+  const u = currentUser();
 
- let appliedVoucherCode = '';
- let appliedDiscountAmount = 0;
+  // CEK LOGIN CUSTOMER
+  if (!u) {
+    window.location.href = 'login.html';
+    return;
+  }
 
- // DATA CATATAN PESANAN
+  let appliedVoucherCode = '';
+  let appliedDiscountAmount = 0;
+
+  // DATA CATATAN PESANAN
   let addressDraft = u.address || '';
   let tableNumberDraft = '';
   let notesForKitchenDraft = '';
@@ -1901,6 +1907,14 @@ notesForCourierDraft =
       <small>Nomor GoPay: 0812 3456 7890</small></span>
      </label>
 
+     <label class="payment">
+        <input type="radio" name="pay" value="Midtrans">
+        <span>
+          <b>Midtrans</b>
+          <small>Bayar melalui halaman pembayaran Midtrans.</small>
+        </span>
+      </label>
+
      <label class="payment-confirm">
       <input id="paidConfirm" type="checkbox" required>
       <span>Saya sudah menyelesaikan pembayaran.</span>
@@ -1929,6 +1943,33 @@ notesForCourierDraft =
 
   renderType();
 
+  // ATUR KONFIRMASI PEMBAYARAN
+const updatePaymentConfirmation = () => {
+  const confirmation = form.querySelector('.payment-confirm');
+  const checkbox = form.querySelector('#paidConfirm');
+
+  if (!confirmation || !checkbox) return;
+
+  const selectedPayment =
+    form.querySelector('input[name="pay"]:checked')?.value;
+
+  const isMidtrans = selectedPayment === 'Midtrans';
+
+  confirmation.style.display = isMidtrans ? 'none' : '';
+  checkbox.required = !isMidtrans;
+
+  if (isMidtrans) {
+    checkbox.checked = false;
+  }
+};
+
+form.addEventListener('change', e => {
+  if (e.target.name === 'pay') {
+    updatePaymentConfirmation();
+  }
+});
+
+updatePaymentConfirmation();
 
   // =====================================
   // PILIH VOUCHER CUSTOMER
@@ -2177,7 +2218,11 @@ notesForCourierDraft =
     return;
    }
 
-   if (online && !document.querySelector('#paidConfirm')?.checked) {
+      if (
+      online &&
+      payment !== 'Midtrans' &&
+      !document.querySelector('#paidConfirm')?.checked
+    ) {
     msg.innerHTML =
      '<div class="message error">Konfirmasi pembayaran terlebih dahulu.</div>';
     return;
@@ -2224,20 +2269,67 @@ notesForCourierDraft =
      throw new Error(
       result.message || 'Gagal membuat pesanan.'
      );
-    }
-
+  }
+// PROSES PEMBAYARAN MIDTRANS
+    // =====================================
+    if (payment === 'Midtrans') {
+    // Pesanan sudah berhasil disimpan
     setCart([]);
+       msg.innerHTML = `
+        <div class="message success">
+          Pesanan <b>${escapeHtml(result.data.orderCode)}</b>
+          berhasil dibuat. Menyiapkan pembayaran Midtrans...
+                </div>
+        `;
 
-    msg.innerHTML = `
-     <div class="message success">
-      Pesanan <b>${escapeHtml(result.data.orderCode)}</b>
-      berhasil disimpan ke database!
-     </div>
-    `;
+        button.textContent = 'Menghubungkan Midtrans...';
 
-    setTimeout(() => {
-     location.href = 'orders.html';
-    }, 1000);
+        const paymentResponse = await fetch(
+          '/api/payments/midtrans',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              orderId: result.data.id
+            })
+          }
+        );
+
+        const paymentResult = await paymentResponse.json();
+
+        if (
+          !paymentResponse.ok ||
+          !paymentResult.success ||
+          !paymentResult.redirectUrl
+        ) {
+          throw new Error(
+            `Pesanan ${result.data.orderCode} sudah dibuat, tetapi halaman pembayaran gagal dibuka. ${paymentResult.message || 'Silakan hubungi admin.'} Jangan membuat pesanan baru.`
+          );
+        }
+
+        // Arahkan customer ke halaman pembayaran Midtrans
+        window.location.assign(paymentResult.redirectUrl);
+
+        return;
+      }
+
+      // pembayaran
+
+      setCart([]);
+
+      msg.innerHTML = `
+      <div class="message success">
+        Pesanan <b>${escapeHtml(result.data.orderCode)}</b>
+        berhasil disimpan ke database!
+      </div>
+      `;
+
+      setTimeout(() => {
+      location.href = 'orders.html';
+      }, 1000);
 
    } catch (error) {
     msg.innerHTML = `

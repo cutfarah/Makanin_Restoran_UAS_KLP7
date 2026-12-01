@@ -42,6 +42,7 @@ enum PaymentMethod {
   CARD
   BANK_TRANSFER
   GOPAY
+  MIDTRANS
 }
 
 enum PaymentStatus {
@@ -231,13 +232,19 @@ model OrderItem {
 // =====================================
 
 model Payment {
-  id              String        @id @default(cuid())
-  orderId         String        @unique
-  method          PaymentMethod
-  status          PaymentStatus @default(PENDING)
-  amount          Int
-  referenceNumber String?
-  paidAt          DateTime?
+  id                    String        @id @default(cuid())
+  orderId               String        @unique
+  method                PaymentMethod
+  status                PaymentStatus @default(PENDING)
+  amount                Int
+  referenceNumber       String?
+  paidAt                DateTime?
+  midtransOrderId       String?       @unique
+  midtransTransactionId String?       @unique
+  redirectUrl           String?
+  transactionStatus     String?
+  fraudStatus           String?
+  paymentType           String?
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
