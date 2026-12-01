@@ -944,7 +944,7 @@ function registerPage(){
 function loginPage(){
  const rememberedEmail=escapeHtml(localStorage.getItem('makanin_last_register_email')||'')
 
- document.querySelector('#app').innerHTML=`${nav()}<main class="auth-wrap"><div class="auth-panel single"><div class="form-card"><div class="form-brand">Makanin</div><h2>Selamat datang kembali</h2><p class="form-muted">Masuk untuk melihat pesanan dan melanjutkan pemesanan.</p><form id="loginForm"><label>Email<input id="loginEmail" type="email" value="${rememberedEmail}" required placeholder="nama@email.com"></label><label>Kata sandi<input id="loginPassword" type="password" minlength="8" required placeholder="Minimal 8 karakter"></label><button class="btn primary full" type="submit">Masuk</button></form><div id="formMsg"></div><p class="switch">Belum punya akun? <a href="register.html">Daftar sekarang</a></p></div></div></main>${footer()}`
+ document.querySelector('#app').innerHTML=`${nav()}<main class="auth-wrap"><div class="auth-panel single"><div class="form-card"><div class="form-brand">Makanin</div><h2>Selamat datang kembali</h2><p class="form-muted">Masuk untuk melihat pesanan dan melanjutkan pemesanan.</p><form id="loginForm"><label>Email<input id="loginEmail" type="email" value="${rememberedEmail}" required placeholder="nama@email.com"></label><label>Kata sandi<input id="loginPassword" type="password" minlength="8" required placeholder="Minimal 8 karakter"></label><button class="btn primary full" type="submit">Masuk</button></form><p class="switch"><a href="forgot-password.html">Lupa kata sandi?</a></p><div id="formMsg"></div><p class="switch">Belum punya akun? <a href="register.html">Daftar sekarang</a></p></div></div></main>${footer()}`
 
  document.querySelector('#loginForm').onsubmit=async e=>{
   e.preventDefault()
@@ -994,6 +994,309 @@ function loginPage(){
    button.disabled=false
   }
  }
+}
+
+
+function forgotPasswordPage(){
+
+ document.querySelector('#app').innerHTML=`
+ ${nav()}
+ <main class="auth-wrap">
+  <div class="auth-panel single">
+   <div class="form-card">
+    <div class="form-brand">Makanin</div>
+
+    <h2>Lupa kata sandi?</h2>
+
+    <p class="form-muted">
+     Masukkan email akun kamu untuk menerima
+     link pengaturan ulang password.
+    </p>
+
+    <form id="forgotPasswordForm">
+
+     <label>
+      Email
+      <input
+       id="forgotPasswordEmail"
+       type="email"
+       maxlength="254"
+       autocomplete="email"
+       required
+       placeholder="nama@email.com"
+      >
+     </label>
+
+     <button class="btn primary full" type="submit">
+      Kirim Link Reset
+     </button>
+
+    </form>
+
+    <div id="formMsg" aria-live="polite"></div>
+
+    <p class="switch">
+     <a href="login.html">Kembali ke Login</a>
+    </p>
+
+   </div>
+  </div>
+ </main>
+ ${footer()}
+ `
+
+ const form=document.querySelector('#forgotPasswordForm')
+ const msg=document.querySelector('#formMsg')
+ const button=form.querySelector('button')
+
+ form.onsubmit=async e=>{
+
+  e.preventDefault()
+
+  const email=document
+   .querySelector('#forgotPasswordEmail')
+   .value.trim().toLowerCase()
+
+  const originalText=button.textContent
+
+  button.disabled=true
+  button.textContent='Mengirim...'
+  msg.innerHTML=''
+
+  try{
+
+   const response=await fetch('/api/auth/forgot-password',{
+    method:'POST',
+    headers:{
+     'Content-Type':'application/json'
+    },
+    credentials:'same-origin',
+    body:JSON.stringify({email})
+   })
+
+   const result=await response.json()
+
+   if(!response.ok || !result.success){
+    throw new Error(
+     result.message || 'Gagal mengirim permintaan reset password.'
+    )
+   }
+
+   msg.innerHTML=`
+    <div class="message success">
+     ${escapeHtml(result.message)}
+    </div>
+   `
+
+  }catch(error){
+
+   msg.innerHTML=`
+    <div class="message error">
+     ${escapeHtml(error.message)}
+    </div>
+   `
+
+  }finally{
+
+   button.disabled=false
+   button.textContent=originalText
+
+  }
+
+ }
+
+}
+
+function resetPasswordPage(){
+
+ const token=new URLSearchParams(location.search).get('token') || ''
+
+ const app=document.querySelector('#app')
+
+ // Periksa format token
+ if(!/^[a-f0-9]{64}$/.test(token)){
+
+  app.innerHTML=`
+   ${nav()}
+   <main class="auth-wrap">
+    <div class="auth-panel single">
+     <div class="form-card">
+
+      <div class="form-brand">Makanin</div>
+
+      <h2>Link tidak valid</h2>
+
+      <p class="form-muted">
+       Link reset password tidak valid.
+       Silakan minta link reset password yang baru.
+      </p>
+
+      <p class="switch">
+       <a href="forgot-password.html">
+        Minta Link Baru
+       </a>
+      </p>
+
+     </div>
+    </div>
+   </main>
+   ${footer()}
+  `
+
+  return
+
+ }
+
+ app.innerHTML=`
+ ${nav()}
+ <main class="auth-wrap">
+  <div class="auth-panel single">
+   <div class="form-card">
+
+    <div class="form-brand">Makanin</div>
+
+    <h2>Buat Password Baru</h2>
+
+    <p class="form-muted">
+     Masukkan password baru untuk akun Makanin kamu.
+    </p>
+
+    <form id="resetPasswordForm">
+
+     <label>
+      Password Baru
+      <input
+       id="newPassword"
+       type="password"
+       minlength="8"
+       autocomplete="new-password"
+       required
+       placeholder="Minimal 8 karakter"
+      >
+     </label>
+
+     <label>
+      Konfirmasi Password
+      <input
+       id="confirmPassword"
+       type="password"
+       minlength="8"
+       autocomplete="new-password"
+       required
+       placeholder="Ulangi password baru"
+      >
+     </label>
+
+     <button class="btn primary full" type="submit">
+      Simpan Password Baru
+     </button>
+
+    </form>
+
+    <div id="formMsg" aria-live="polite"></div>
+
+    <p class="switch">
+     <a href="login.html">Kembali ke Login</a>
+    </p>
+
+   </div>
+  </div>
+ </main>
+ ${footer()}
+ `
+
+ const form=document.querySelector('#resetPasswordForm')
+ const msg=document.querySelector('#formMsg')
+ const button=form.querySelector('button')
+
+ form.onsubmit=async e=>{
+
+  e.preventDefault()
+
+  const password=document
+   .querySelector('#newPassword')
+   .value
+
+  const confirmPassword=document
+   .querySelector('#confirmPassword')
+   .value
+
+  if(password!==confirmPassword){
+
+   msg.innerHTML=`
+    <div class="message error">
+     Konfirmasi password tidak cocok.
+    </div>
+   `
+
+   return
+
+  }
+
+  const originalText=button.textContent
+
+  button.disabled=true
+  button.textContent='Menyimpan...'
+  msg.innerHTML=''
+
+  try{
+
+   const response=await fetch('/api/auth/reset-password',{
+    method:'POST',
+    headers:{
+     'Content-Type':'application/json'
+    },
+    credentials:'same-origin',
+    body:JSON.stringify({
+     token,
+     password,
+     confirmPassword
+    })
+   })
+
+   const result=await response.json()
+
+   if(!response.ok || !result.success){
+    throw new Error(
+     result.message || 'Gagal mengubah password.'
+    )
+   }
+
+   form.style.display='none'
+
+   msg.innerHTML=`
+    <div class="message success">
+     ${escapeHtml(result.message)}
+    </div>
+
+    <p class="switch">
+     <a href="login.html">Masuk ke Makanin</a>
+    </p>
+   `
+
+  }catch(error){
+
+   msg.innerHTML=`
+    <div class="message error">
+     ${escapeHtml(error.message)}
+    </div>
+
+    <p class="switch">
+     <a href="forgot-password.html">
+      Minta Link Reset Baru
+     </a>
+    </p>
+   `
+
+  }finally{
+
+   button.disabled=false
+   button.textContent=originalText
+
+  }
+
+ }
+
 }
 
 
@@ -5114,6 +5417,8 @@ window.addEventListener('storage', e => {
   else if (path === 'menu.html') menuPage();
   else if (path === 'detail.html') detailPage();
   else if (path === 'register.html') registerPage();
+  else if (path === 'forgot-password.html') forgotPasswordPage();
+  else if (path === 'reset-password.html') resetPasswordPage();
   else if (path === 'login.html') loginPage();
   else if (path === 'profile.html') profilePage();
   else if (path === 'admin-login.html') adminMasukPage();
