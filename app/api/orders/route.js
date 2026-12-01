@@ -107,10 +107,106 @@ export async function POST(request) {
       );
     }
 
-    const name = String(body.name || "").trim();
-    const phone = String(body.phone || "").trim();
-    const address = String(body.address || "").trim();
-    const tableNumber = String(body.tableNumber || "").trim();
+   const name = String(body.name || "").trim();
+const phone = String(body.phone || "").trim();
+const tableNumber = String(body.tableNumber || "").trim();
+
+// AMBIL KOMPONEN ALAMAT LENGKAP
+const rawAddress = body.addressDetails &&
+  typeof body.addressDetails === "object" &&
+  !Array.isArray(body.addressDetails)
+    ? body.addressDetails
+    : {};
+
+const addressFields = {
+  street: String(rawAddress.street || "").trim(),
+  rtRw: String(rawAddress.rtRw || "").trim(),
+  village: String(rawAddress.village || "").trim(),
+  district: String(rawAddress.district || "").trim(),
+  city: String(rawAddress.city || "").trim(),
+  province: String(rawAddress.province || "").trim(),
+  postalCode: String(rawAddress.postalCode || "").trim(),
+  landmark: String(rawAddress.landmark || "").trim()
+};
+
+let address = "";
+
+if (orderType === "DELIVERY") {
+  const requiredFields = [
+    addressFields.street,
+    addressFields.village,
+    addressFields.district,
+    addressFields.city,
+    addressFields.province,
+    addressFields.postalCode
+  ];
+
+  if (requiredFields.some(value => !value)) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Komponen alamat pengantaran belum lengkap."
+      },
+      { status: 400 }
+    );
+  }
+
+  if (!/^[0-9]{5}$/.test(addressFields.postalCode)) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Kode pos harus terdiri dari 5 angka."
+      },
+      { status: 400 }
+    );
+  }
+
+  const limits = {
+    street: 150,
+    rtRw: 20,
+    village: 100,
+    district: 100,
+    city: 100,
+    province: 100,
+    postalCode: 5,
+    landmark: 150
+  };
+
+  if (Object.entries(addressFields).some(
+    ([key, value]) => value.length > limits[key]
+  )) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Ada komponen alamat yang terlalu panjang."
+      },
+      { status: 400 }
+    );
+  }
+
+  address = [
+    addressFields.street,
+    addressFields.rtRw ? `RT/RW ${addressFields.rtRw}` : null,
+    `Kel. ${addressFields.village}`,
+    `Kec. ${addressFields.district}`,
+    addressFields.city,
+    addressFields.province,
+    addressFields.postalCode,
+    addressFields.landmark
+      ? `Patokan: ${addressFields.landmark}`
+      : null
+  ].filter(Boolean).join(", ");
+
+  if (address.length > 500) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Alamat pengantaran maksimal 500 karakter."
+      },
+      { status: 400 }
+    );
+  }
+}
 
     // CATATAN PESANAN
 const notesForKitchen = String(
@@ -138,15 +234,7 @@ const notesForCourier = orderType === "DELIVERY"
         { success: false, message: "Data pelanggan tidak valid." },
         { status: 400 }
       );
-    }
-
-    if (orderType === "DELIVERY" && !address) {
-      return NextResponse.json(
-        { success: false, message: "Alamat pengantaran wajib diisi." },
-        { status: 400 }
-      );
-    }
-
+    };
     if (orderType === "DINE_IN" && !tableNumber) {
       return NextResponse.json(
         { success: false, message: "Nomor meja wajib diisi." },
@@ -378,7 +466,7 @@ const notesForCourier = orderType === "DELIVERY"
           recipientPhone: orderType === "DELIVERY" ? phone : null,
 
           deliveryAddress: orderType === "DELIVERY" ? address : null,
-         tableNumber: orderType === "DINE_IN" ? tableNumber : null,
+          tableNumber: orderType === "DINE_IN" ? tableNumber : null,
 
           // SIMPAN CATATAN PESANAN
           notesForKitchen: notesForKitchen || null,
