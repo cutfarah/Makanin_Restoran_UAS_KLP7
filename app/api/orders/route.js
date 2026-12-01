@@ -24,9 +24,16 @@ export async function GET() {
       where: user.role === "ADMIN"
         ? {}
         : { customerId: user.id },
-     include: {
+  include: {
   items: true,
   payment: true,
+
+  reviews: {
+    select: {
+      foodId: true
+    }
+  },
+
   statusHistory: {
     orderBy: {
       createdAt: "asc"
@@ -810,11 +817,20 @@ if (status === "CANCELLED") {
     include: {
   items: true,
   payment: true,
+
+  // AMBIL RIWAYAT ULASAN PESANAN
+  reviews: {
+    select: {
+      foodId: true
+    }
+  },
+
   statusHistory: {
     orderBy: {
       createdAt: "asc"
     }
   },
+
   notifications: true
 },
   });

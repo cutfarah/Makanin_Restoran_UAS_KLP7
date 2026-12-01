@@ -654,6 +654,7 @@ async function detailPage() {
 
   try {
 
+    // 1. AMBIL DATA MENU DARI DATABASE
     const response = await fetch('/api/foods', {
       method: 'GET',
       credentials: 'same-origin',
@@ -691,6 +692,7 @@ async function detailPage() {
 
     }));
 
+    // 2. CARI MENU BERDASARKAN ID
     const f = customerFoodsCache.find(
       x => String(x.id) === String(id)
     );
@@ -701,11 +703,120 @@ async function detailPage() {
 
     document.title = `${f.name} - Makanin`;
 
-    const reviews = f.ulasan;
+    // 3. AMBIL ULASAN DARI DATABASE
+    let reviews = [];
 
+    let averageRating = 0;
+    let totalReviews = 0;
+    let reviewError = false;
+
+    try {
+
+      const reviewResponse = await fetch(
+        `/api/reviews?foodId=${encodeURIComponent(f.id)}`,
+        {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store'
+        }
+      );
+
+      const reviewResult = await reviewResponse.json();
+
+      if (!reviewResponse.ok || !reviewResult.success) {
+        throw new Error(
+          reviewResult.message || 'Gagal mengambil ulasan.'
+        );
+      }
+
+      reviews = Array.isArray(reviewResult.data)
+        ? reviewResult.data
+        : [];
+
+      averageRating = Number(
+        reviewResult.summary?.averageRating || 0
+      );
+
+      totalReviews = Number(
+        reviewResult.summary?.totalReviews || 0
+      );
+
+    } catch (error) {
+
+      console.error('Gagal mengambil ulasan:', error);
+      reviewError = true;
+
+    }
+
+    // 4. CEK KETERSEDIAAN MENU
     const available =
       f.isAvailable && Number(f.stock) > 0;
 
+    // 5. TAMPILKAN RATING RATA-RATA
+    const ratingLabel = totalReviews > 0
+      ? `\u2605 ${averageRating.toFixed(1)} · ${totalReviews} ulasan`
+      : 'Belum ada rating · 0 ulasan';
+
+    // 6. TAMPILKAN ULASAN PELANGGAN
+    const reviewList = reviewError
+      ? `
+          <div class="no-data">
+            Gagal memuat ulasan. Silakan muat ulang halaman.
+          </div>
+        `
+      : reviews.length > 0
+        ? reviews.map(r => {
+
+            const rating = Math.max(
+              0,
+              Math.min(5, Math.round(Number(r.rating) || 0))
+            );
+
+            const stars =
+              '\u2605'.repeat(rating) +
+              '\u2606'.repeat(5 - rating);
+
+            const date = r.createdAt
+              ? new Date(r.createdAt)
+              : null;
+
+            const dateLabel =
+              date && !Number.isNaN(date.getTime())
+                ? date.toLocaleDateString('id-ID')
+                : '';
+
+            return `
+              <article class="ulasan">
+
+                <div class="ulasan-head">
+
+                  <b>
+                    ${escapeHtml(r.user?.name || 'Pelanggan')}
+                  </b>
+
+                  <span>${stars}</span>
+
+                </div>
+
+                <p>
+                  ${escapeHtml(r.comment || 'Tidak ada komentar.')}
+                </p>
+
+                <small>
+                  ${escapeHtml(dateLabel)}
+                </small>
+
+              </article>
+            `;
+
+          }).join('')
+        : `
+            <div class="no-data">
+              Belum ada ulasan untuk menu ini.
+            </div>
+          `;
+
+    // 7. TAMPILKAN DETAIL MENU
     document.querySelector('#detailRoot').innerHTML = `
 
       <section class="detail-layout">
@@ -726,11 +837,14 @@ async function detailPage() {
           <h1>${escapeHtml(f.name)}</h1>
 
           <div class="detail-rating">
-            ★ ${f.rating} · ${reviews.length} ulasan
+            ${ratingLabel}
           </div>
 
           <p class="detail-description">
-            ${escapeHtml(f.description || 'Menu pilihan Makanin yang disiapkan segar.')}
+            ${escapeHtml(
+              f.description ||
+              'Menu pilihan Makanin yang disiapkan segar.'
+            )}
           </p>
 
           <div class="detail-price">
@@ -746,6 +860,7 @@ async function detailPage() {
           </button>
 
           <div class="detail-info">
+
             <div>
               <b>Stok</b>
               <span>${f.stock}</span>
@@ -753,8 +868,11 @@ async function detailPage() {
 
             <div>
               <b>Ketersediaan</b>
-              <span>${available ? 'Tersedia' : 'Tidak tersedia'}</span>
+              <span>
+                ${available ? 'Tersedia' : 'Tidak tersedia'}
+              </span>
             </div>
+
           </div>
 
         </div>
@@ -771,27 +889,14 @@ async function detailPage() {
         </div>
 
         <div class="review-list">
-
-          ${
-            reviews.length
-              ? reviews.map(r => `
-                  <article class="ulasan">
-                    <div class="ulasan-head">
-                      <b>${escapeHtml(r[0])}</b>
-                      <span>★★★★★</span>
-                    </div>
-                    <p>${escapeHtml(r[1])}</p>
-                  </article>
-                `).join('')
-              : '<div class="no-data">Belum ada ulasan.</div>'
-          }
-
+          ${reviewList}
         </div>
 
       </section>
 
     `;
 
+    // 8. AKTIFKAN TOMBOL KERANJANG
     bindFoodActions();
 
     updateCartCount();
@@ -2517,6 +2622,12 @@ const notificationHtml = notifications.length
       REFUNDED: 'Dikembalikan'
     };
 
+    const hasReviewed = (order, foodId) => {
+  return (order.reviews || []).some(
+    review => Number(review.foodId) === Number(foodId)
+  );
+};
+
     root.innerHTML = notificationHtml + orders.map(o => `
       <article class="order-card">
 
@@ -2545,20 +2656,82 @@ const notificationHtml = notifications.length
         </div>
 
         ${(o.items || []).map(i => `
-          <div class="order-item">
-            <img
-              src="${escapeHtml(i.imageUrl || '')}"
-              alt="${escapeHtml(i.foodName)}"
-            >
+  <div class="order-item">
+    <img
+      src="${escapeHtml(i.imageUrl || '')}"
+      alt="${escapeHtml(i.foodName)}"
+    >
 
-            <span>
-              ${escapeHtml(i.foodName)} × ${i.quantity}
-            </span>
+    <span>
+      ${escapeHtml(i.foodName)} × ${i.quantity}
+    </span>
 
-            <b>${rupiah(i.lineTotal)}</b>
-          </div>
-        `).join('')}
+    <b>${rupiah(i.lineTotal)}</b>
+  </div>
 
+  ${o.status === 'COMPLETED' &&
+  Number(i.foodId) > 0 &&
+  !(o.reviews || []).some(
+    review => Number(review.foodId) === Number(i.foodId)
+  ) ? `
+    <div class="delivery-detail">
+      <button
+        type="button"
+        class="btn primary"
+        data-review-toggle="${escapeHtml(o.id)}-${Number(i.foodId)}"
+      >
+        Beri Ulasan
+      </button>
+
+      <form
+        data-review-form
+        data-review-key="${escapeHtml(o.id)}-${Number(i.foodId)}"
+        data-order-id="${escapeHtml(o.id)}"
+        data-food-id="${Number(i.foodId)}"
+        hidden
+      >
+        <p><b>Berikan rating makanan ini</b></p>
+
+        <div class="review-star-picker">
+          ${[1, 2, 3, 4, 5].map(star => `
+            <button
+              type="button"
+              data-review-star="${star}"
+              aria-label="${star} bintang"
+              aria-pressed="${star === 5 ? 'true' : 'false'}"
+              style="background:none;border:none;font-size:26px;color:#d69e2e;cursor:pointer;padding:4px;"
+            >★</button>
+          `).join('')}
+        </div>
+
+        <input
+          type="hidden"
+          name="rating"
+          value="5"
+        >
+
+        <label>Bagikan pengalaman kamu</label>
+
+        <textarea
+          name="comment"
+          rows="3"
+          maxlength="1000"
+          placeholder="Bagaimana rasa makanan ini?"
+          style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;"
+        ></textarea>
+
+        <button
+          type="submit"
+          class="btn primary"
+        >
+          Kirim Ulasan
+        </button>
+
+        <p data-review-message aria-live="polite"></p>
+      </form>
+    </div>
+  ` : ''}
+`).join('')}
         <div class="order-bottom">
           <span>
             ${paymentLabels[o.payment?.method] || 'Pembayaran'}
@@ -2641,6 +2814,192 @@ ${(o.statusHistory || []).length ? `
       </article>
 
     `).join('');
+
+    // =====================================
+// FITUR ULASAN DAN RATING MAKANAN
+// =====================================
+
+// Buka dan tutup form ulasan
+root.querySelectorAll('[data-review-toggle]').forEach(button => {
+
+  button.addEventListener('click', () => {
+
+    const form = [...root.querySelectorAll('[data-review-form]')]
+      .find(item =>
+        item.dataset.reviewKey === button.dataset.reviewToggle
+      );
+
+    if (form) {
+      form.hidden = !form.hidden;
+    }
+
+  });
+
+});
+
+
+// Pilihan rating bintang
+root.querySelectorAll('[data-review-form]').forEach(form => {
+
+  const ratingInput = form.querySelector('[name="rating"]');
+
+  const stars = [
+    ...form.querySelectorAll('[data-review-star]')
+  ];
+
+  stars.forEach(starButton => {
+
+    starButton.addEventListener('click', () => {
+
+      const selected = Number(starButton.dataset.reviewStar);
+
+      ratingInput.value = String(selected);
+
+      stars.forEach(item => {
+
+        const value = Number(item.dataset.reviewStar);
+
+        item.textContent = value <= selected ? '★' : '☆';
+
+        item.setAttribute(
+          'aria-pressed',
+          String(value === selected)
+        );
+
+      });
+
+    });
+
+  });
+
+
+  // Kirim ulasan ke database
+  form.addEventListener('submit', async event => {
+
+    event.preventDefault();
+
+    const submitButton = form.querySelector(
+      'button[type="submit"]'
+    );
+
+    const message = form.querySelector(
+      '[data-review-message]'
+    );
+
+    const rating = Number(ratingInput.value);
+
+    const comment = form.querySelector(
+      '[name="comment"]'
+    ).value.trim();
+
+    submitButton.disabled = true;
+    submitButton.textContent = 'Mengirim ulasan...';
+
+    try {
+
+      const response = await fetch('/api/reviews', {
+
+        method: 'POST',
+
+        credentials: 'same-origin',
+
+        headers: {
+          'Content-Type': 'application/json'
+        },
+
+        body: JSON.stringify({
+
+          orderId: form.dataset.orderId,
+
+          foodId: Number(form.dataset.foodId),
+
+          rating,
+
+          comment
+
+        })
+
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+
+        if (response.status === 409) {
+
+          message.className = 'message error';
+          message.textContent = result.message ||
+            'Makanan ini sudah pernah diulas.';
+
+          submitButton.disabled = true;
+
+          form.querySelectorAll(
+            '[data-review-star], textarea'
+          ).forEach(item => {
+            item.disabled = true;
+          });
+
+          const toggle = [
+            ...root.querySelectorAll('[data-review-toggle]')
+          ].find(item =>
+            item.dataset.reviewToggle === form.dataset.reviewKey
+          );
+
+          if (toggle) {
+            toggle.textContent = 'Sudah diulas';
+            toggle.disabled = true;
+          }
+
+          return;
+        }
+
+        throw new Error(
+          result.message || 'Gagal mengirim ulasan.'
+        );
+
+      }
+
+      // Tampilkan pesan berhasil
+message.className = 'message success';
+
+message.textContent =
+  result.message || 'Ulasan berhasil disimpan.';
+
+// Sembunyikan form setelah berhasil
+form.hidden = true;
+
+      // Kunci form setelah berhasil
+      form.querySelectorAll(
+        'button, textarea'
+      ).forEach(item => {
+        item.disabled = true;
+      });
+
+      // Ubah tombol ulasan
+      const toggle = [
+        ...root.querySelectorAll('[data-review-toggle]')
+      ].find(item =>
+        item.dataset.reviewToggle === form.dataset.reviewKey
+      );
+
+      if (toggle) {
+        toggle.textContent = 'Ulasan terkirim';
+        toggle.disabled = true;
+      }
+
+    } catch (error) {
+
+      message.className = 'message error';
+      message.textContent = error.message;
+
+      submitButton.disabled = false;
+      submitButton.textContent = 'Kirim Ulasan';
+
+    }
+
+  });
+
+});
 
     // FUNGSI TOMBOL BATALKAN PESANAN CUSTOMER
     root.querySelectorAll('[data-cancel-order]').forEach(button => {
