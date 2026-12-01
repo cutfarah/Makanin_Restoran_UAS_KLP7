@@ -1997,6 +1997,45 @@ async function ordersPage() {
     }
 
     const orders = result.data || [];
+    // AMBIL NOTIFIKASI DARI SELURUH PESANAN CUSTOMER
+const notifications = orders
+  .flatMap(order =>
+    (order.notifications || []).map(notification => ({
+      ...notification,
+      orderCode: order.orderCode
+    }))
+  )
+  .sort((a, b) =>
+    new Date(b.createdAt) - new Date(a.createdAt)
+  );
+
+// TAMPILAN NOTIFIKASI
+const notificationHtml = notifications.length
+  ? `
+    <section class="delivery-detail">
+      <h3>Notifikasi Pesanan</h3>
+
+      ${notifications.map(n => `
+        <div class="notification-item">
+          <b>${escapeHtml(n.title)}</b>
+
+          <p>${escapeHtml(n.message)}</p>
+
+          <small>
+            ${escapeHtml(n.orderCode || '')}
+            · ${new Date(n.createdAt).toLocaleString('id-ID')}
+            · ${n.isRead ? 'Sudah dibaca' : 'Belum dibaca'}
+          </small>
+        </div>
+      `).join('')}
+    </section>
+  `
+  : `
+    <div class="delivery-detail">
+      <b>Notifikasi Pesanan</b>
+      <p>Belum ada notifikasi.</p>
+    </div>
+  `;
 
     if (!orders.length) {
       root.innerHTML = `
@@ -2028,7 +2067,7 @@ async function ordersPage() {
       REFUNDED: 'Dikembalikan'
     };
 
-    root.innerHTML = orders.map(o => `
+    root.innerHTML = notificationHtml + orders.map(o => `
       <article class="order-card">
 
         <div class="order-top">
@@ -2112,6 +2151,30 @@ ${(o.notesForKitchen ||
         Untuk kurir: ${escapeHtml(o.notesForCourier)}
       </span>
     ` : ''}
+  </div>
+` : ''}
+
+${(o.statusHistory || []).length ? `
+  <div class="delivery-detail">
+    <b>Riwayat status pesanan</b>
+
+    ${(o.statusHistory || []).map(history => `
+      <div>
+        <span>
+          ${escapeHtml(
+            statusLabels[history.status] || history.status
+          )}
+        </span>
+
+        <small>
+          ${new Date(history.createdAt).toLocaleString('id-ID')}
+        </small>
+
+        ${history.note ? `
+          <p>${escapeHtml(history.note)}</p>
+        ` : ''}
+      </div>
+    `).join('')}
   </div>
 ` : ''}
 

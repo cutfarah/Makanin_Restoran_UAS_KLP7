@@ -74,6 +74,7 @@ model User {
   orders              Order[]
   reviews             Review[]
   passwordResetTokens PasswordResetToken[]
+  notifications       Notification[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -187,9 +188,11 @@ model Order {
   customer User @relation(fields: [customerId], references: [id], onDelete: Restrict)
 
   // Relasi lainnya
-  items   OrderItem[]
-  payment Payment?
-  reviews Review[]
+  items         OrderItem[]
+  payment       Payment?
+  reviews       Review[]
+  statusHistory OrderStatusHistory[]
+  notifications Notification[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -294,4 +297,43 @@ model Voucher {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// =====================================
+// ORDER STATUS HISTORY
+// =====================================
+
+model OrderStatusHistory {
+  id      String      @id @default(cuid())
+  orderId String
+  status  OrderStatus
+  note    String?
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+// =====================================
+// CUSTOMER NOTIFICATION
+// =====================================
+
+model Notification {
+  id      String  @id @default(cuid())
+  userId  String
+  orderId String?
+
+  title   String
+  message String
+  isRead  Boolean @default(false)
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead, createdAt])
+  @@index([orderId])
 }

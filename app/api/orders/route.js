@@ -24,11 +24,17 @@ export async function GET() {
       where: user.role === "ADMIN"
         ? {}
         : { customerId: user.id },
-      include: {
-        items: true,
-        payment: true
-      },
-      orderBy: {
+     include: {
+  items: true,
+  payment: true,
+  statusHistory: {
+    orderBy: {
+      createdAt: "asc"
+    }
+  },
+  notifications: true
+},
+   orderBy: {
         createdAt: "desc"
       }
     });
@@ -383,25 +389,49 @@ const notesForCourier = orderType === "DELIVERY"
           total,
           voucherId: voucher?.id ?? null,
 
-          items: {
+  items: {
             create: orderItems
           },
 
 
+
           payment: {
+  create: {
+    method: paymentMethod,
+    status: "PENDING",
+    amount: total,
+    paidAt: null
+  }
+},
+
+          // SIMPAN RIWAYAT STATUS AWAL
+          statusHistory: {
             create: {
-              method: paymentMethod,
-              status: "PENDING",
-              amount: total,
-              paidAt: null
+              status: "PENDING_CONFIRMATION",
+              note: "Pesanan dibuat dan menunggu konfirmasi restoran."
+            }
+          },
+
+          // NOTIFIKASI AWAL CUSTOMER
+          notifications: {
+            create: {
+              userId: user.id,
+              title: "Pesanan diterima",
+              message: "Pesanan kamu berhasil dibuat dan sedang menunggu konfirmasi restoran."
             }
           }
 
         },
         include: {
           items: true,
-          payment: true
-        }
+          payment: true,
+          statusHistory: {
+            orderBy: {
+              createdAt: "asc"
+            }
+          },
+          notifications: true
+        },
       });
     });
 
@@ -563,6 +593,33 @@ if (
   );
 }
 
+// PESAN NOTIFIKASI BERDASARKAN STATUS
+const statusNotification = {
+  PROCESSING: {
+    title: "Pesanan dikonfirmasi",
+    message: `Pesanan ${existing.orderCode} telah dikonfirmasi restoran.`
+  },
+
+  PREPARING: {
+    title: "Pesanan sedang disiapkan",
+    message: `Pesanan ${existing.orderCode} sedang disiapkan oleh dapur.`
+  },
+
+  OUT_FOR_DELIVERY: {
+    title: "Pesanan sedang diantar",
+    message: `Pesanan ${existing.orderCode} sedang dalam perjalanan.`
+  },
+
+  COMPLETED: {
+    title: "Pesanan selesai",
+    message: `Pesanan ${existing.orderCode} telah selesai. Terima kasih sudah memesan.`
+  },
+
+  CANCELLED: {
+    title: "Pesanan dibatalkan",
+    message: `Pesanan ${existing.orderCode} telah dibatalkan.`
+  }
+};
 
 const updated = await prisma.$transaction(async tx => {
   // Update status hanya jika benar-benar berubah
@@ -579,6 +636,26 @@ const updated = await prisma.$transaction(async tx => {
       throw new Error("STATUS_CONFLICT");
     }
 
+    // SIMPAN RIWAYAT PERUBAHAN STATUS
+const notificationInfo = statusNotification[status];
+
+await tx.orderStatusHistory.create({
+  data: {
+    orderId: id,
+    status,
+    note: notificationInfo.message
+  }
+});
+
+// BUAT NOTIFIKASI CUSTOMER
+await tx.notification.create({
+  data: {
+    userId: existing.customerId,
+    orderId: id,
+    title: notificationInfo.title,
+    message: notificationInfo.message
+  }
+});
 
 // Kembalikan stok jika pesanan dibatalkan
 if (status === "CANCELLED") {
@@ -642,9 +719,15 @@ if (status === "CANCELLED") {
   return tx.order.findUnique({
     where: { id },
     include: {
-      items: true,
-      payment: true
+  items: true,
+  payment: true,
+  statusHistory: {
+    orderBy: {
+      createdAt: "asc"
     }
+  },
+  notifications: true
+},
   });
 });
 
