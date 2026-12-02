@@ -70,12 +70,32 @@ async function loadCurrentUser() {
 
 const currentUser = () => sessionUser;
 
+let logoutInProgress = false;
+
 const logoutUser = async () => {
+  // Cegah request logout berulang
+  if (logoutInProgress) return;
+
+  logoutInProgress = true;
+
+  const button = document.querySelector('#logoutUser');
+
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Sedang keluar...';
+  }
+
   try {
-    await fetch('/api/auth/logout', {
+    const response = await fetch('/api/auth/logout', {
       method: 'POST',
       credentials: 'same-origin'
     });
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || 'Logout gagal.');
+    }
 
   } catch (error) {
     console.error('Logout gagal:', error);
