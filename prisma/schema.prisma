@@ -76,6 +76,7 @@ model User {
   reviews             Review[]
   passwordResetTokens PasswordResetToken[]
   notifications       Notification[]
+  auditLogs           AuditLog[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -343,4 +344,28 @@ model Notification {
 
   @@index([userId, isRead, createdAt])
   @@index([orderId])
+}
+
+// =====================================
+// AUDIT LOG
+// =====================================
+
+model AuditLog {
+  id String @id @default(cuid())
+
+  userId   String?
+  action   String
+  entity   String?
+  entityId String?
+
+  details Json?
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+  @@index([entity, entityId])
+  @@index([createdAt])
 }

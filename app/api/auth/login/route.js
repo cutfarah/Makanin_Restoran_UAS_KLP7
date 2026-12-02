@@ -1,3 +1,4 @@
+import { logAudit } from "../../../../src/lib/logger";
 import { NextResponse } from "next/server";
 import { prisma } from "../../../../src/lib/prisma";
 import {
@@ -104,6 +105,17 @@ export async function POST(request) {
 
     // Buat session
     await createSession(user);
+
+    // Catat aktivitas login
+await logAudit({
+  userId: user.id,
+  action: "LOGIN_SUCCESS",
+  entity: "User",
+  entityId: user.id,
+  details: {
+    role: user.role
+  }
+});
 
     // Jangan kirim passwordHash ke frontend
     const safeUser = {
